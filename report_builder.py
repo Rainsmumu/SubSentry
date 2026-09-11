@@ -108,7 +108,12 @@ def build_reports(
         f"关于{month_day}{cable_name}海缆{segment}段方向中断，"
         f"影响{direction}方向业务电路，具体影响清单见附件。"
     )
-    detail_text = _group_wechat_details(broken_customer_circuits)
+    # 微信“具体为”承接上海落地数量；总影响统计仍使用完整汇总。
+    shanghai_broken_circuits = [
+        circuit for circuit in broken_customer_circuits
+        if circuit.get("is_shanghai", circuit.get("site_a") == "上海")
+    ]
+    detail_text = _group_wechat_details(shanghai_broken_circuits)
     impact_wechat = (
         f"{month_day}{hhmm}，{cable_name}海缆{segment}段{landing}出口中断，受影响情况：\n"
         f"1）IP损失{format_gbps(summary['ip_loss_gbps'])}带宽，其中上海落地"
