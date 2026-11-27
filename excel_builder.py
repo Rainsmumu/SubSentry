@@ -140,10 +140,10 @@ def build_excel(
             impact_text,           # H: 影响类型（含临时路由标注）
             c.get("source_type") or c.get("type"),  # I: 槽路表原始电路性质
             c.get("cooperation"),  # J: Inbound / Outbound / 未注明
-            c.get("route1"),       # K: 第一路由
-            c.get("route2"),       # L: 第二路由
-            c.get("route3"),       # M: 第三路由
-            c.get("route4"),       # N: 第四路由
+            c.get("route1_display") or c.get("route1"),  # K: 第一路由（含临时导通原路由标注）
+            c.get("route2_display") or c.get("route2"),  # L: 第二路由
+            c.get("route3_display") or c.get("route3"),  # M: 第三路由
+            c.get("route4_display") or c.get("route4"),  # N: 第四路由
         ]
         for col, val in enumerate(values, 1):
             cell = ws.cell(row=row, column=col, value=val)

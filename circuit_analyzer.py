@@ -21,6 +21,13 @@ import os
 import re
 import openpyxl
 from cable_config import match_route_to_cable_ids, CABLE_BY_ID
+from temp_reroute import (
+    CLOSED_SHEET_NAME,
+    apply_temp_reroutes_from_workbook,
+    empty_temp_reroute_info,
+    strip_r_suffix,
+    strip_temp_marker,
+)
 
 # 金桥机房电路表列索引（0-based）
 # route1..route4 分别对应槽路表的「第一路由/第二路由/第三路由/第四路由」
@@ -64,10 +71,16 @@ BROKEN_STATUSES = {STATUS_NO_PROTECT, STATUS_DUAL_BREAK}
 _data_cache: list | None = None
 _data_mtime: float = 0.0
 _data_path: str = ""
+_temp_reroute_cache: dict | None = None
 # 全量源表索引（不过滤状态/性质），用于对比诊断按国际电路名回查
 _source_index_cache: dict | None = None
 _source_index_key: tuple | None = None
 _INTERNATIONAL_CIRCUIT_RE = re.compile(r"([A-Z0-9-]+(?:/[A-Z0-9-]+)+\s+[A-Z0-9-]+)", re.IGNORECASE)
+
+
+def is_outbound(cooperation: str) -> bool:
+    """判断电路合作方式是否为 Outbound（忽略大小写和首尾空白）。"""
+    return str(cooperation or "").strip().upper() == "OUTBOUND"
 
 
 def _get_excel_path() -> str:
@@ -78,10 +91,11 @@ def _get_excel_path() -> str:
 
 def invalidate_cache() -> None:
     """清空电路数据缓存，使下次分析强制重新读取当前数据源。"""
-    global _data_cache, _data_mtime, _data_path, _source_index_cache, _source_index_key
+    global _data_cache, _data_mtime, _data_path, _temp_reroute_cache, _source_index_cache, _source_index_key
     _data_cache = None
     _data_mtime = 0.0
     _data_path = ""
+    _temp_reroute_cache = None
     _source_index_cache = None
     _source_index_key = None
 
@@ -89,6 +103,12 @@ def invalidate_cache() -> None:
 def _norm_intl(name: str) -> str:
     """归一化国际电路名作索引键：大写并去除所有空白。"""
     return "".join(str(name or "").upper().split())
+
+
+def get_temp_reroute_info(force_reload: bool = False) -> dict:
+    """返回当前槽路表的临时路由倒接解析结果（与 load_circuits 共用缓存）。"""
+    load_circuits(force_reload=force_reload)
+    return _temp_reroute_cache or empty_temp_reroute_info()
 
 
 def build_source_index(force_reload: bool = False) -> dict[str, list[dict]]:
@@ -110,6 +130,7 @@ def build_source_index(force_reload: bool = False) -> dict[str, list[dict]]:
     if not force_reload and _source_index_cache is not None and _source_index_key == key:
         return _source_index_cache
 
+    temp_by_cid = get_temp_reroute_info(force_reload=force_reload).get("by_norm_cid", {})
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     ws = wb["金桥机房电路"]
 
@@ -134,6 +155,7 @@ def build_source_index(force_reload: bool = False) -> dict[str, list[dict]]:
             "customer":  str(row[_COL["customer"]]  or "").strip(),
             "bandwidth": str(row[_COL["bandwidth"]] or "").strip(),
             "cooperation": str(row[_COL["cooperation"]] or "").strip(),
+            "temp_reroute": temp_by_cid.get(nk),
         })
 
     wb.close()
@@ -144,10 +166,11 @@ def build_source_index(force_reload: bool = False) -> dict[str, list[dict]]:
 
 def load_circuits(force_reload: bool = False) -> list[dict]:
     """
-    加载金桥机房电路表中所有"开通"的 IP/IEPL/IPLC/DDN/MPLS-VPN/NNI 电路。
+    加载金桥机房电路表中所有"开通"的 IP/IEPL/IPLC/DDN/MPLS-VPN/NNI 电路，
+    并叠加「临时路由倒接」表中的有效临时导通记录。
     返回列表，每项为字典形式的电路信息。
     """
-    global _data_cache, _data_mtime, _data_path
+    global _data_cache, _data_mtime, _data_path, _temp_reroute_cache
 
     path = _get_excel_path()
     try:
@@ -164,23 +187,28 @@ def load_circuits(force_reload: bool = False) -> list[dict]:
     ws = wb["金桥机房电路"]
 
     circuits = []
+    other_main_status_by_id: dict[str, tuple[str, str]] = {}
     for row in ws.iter_rows(min_row=3, max_col=95, values_only=True):
-        # 过滤：只取开通状态
-        if str(row[_COL["status"]] or "").strip() != "开通":
-            continue
-        # 过滤：只取 IP / IEPL / IPLC / DDN / MPLS-VPN / NNI
+        status_val = str(row[_COL["status"]] or "").strip()
         ctype = str(row[_COL["type"]] or "").strip()
-        if ctype not in _VALID_TYPES:
-            continue
-
         raw_circuit_id = str(row[_COL["circuit_id"]] or "").strip()
+        cid = extract_international_circuit_id(raw_circuit_id)
+
+        # 非开通或不在统计性质内的电路，记录状态供临时路由自检定位，不纳入分析
+        if status_val != "开通" or ctype not in _VALID_TYPES:
+            if cid:
+                other_main_status_by_id.setdefault(_norm_intl(cid), (status_val, ctype))
+                other_main_status_by_id.setdefault(
+                    _norm_intl(strip_r_suffix(cid)), (status_val, ctype)
+                )
+            continue
 
         circuits.append({
             "site_a":    str(row[_COL["site_a"]]    or "").strip(),
             "site_b":    str(row[_COL["site_b"]]    or "").strip(),
             "customer":  str(row[_COL["customer"]]  or "").strip(),
             "circuit_id_raw": raw_circuit_id,
-            "circuit_id": extract_international_circuit_id(raw_circuit_id),
+            "circuit_id": cid,
             "route1":    str(row[_COL["route1"]]    or "").strip(),
             "route2":    str(row[_COL["route2"]]    or "").strip(),
             "route3":    str(row[_COL["route3"]]    or "").strip(),
@@ -191,8 +219,30 @@ def load_circuits(force_reload: bool = False) -> list[dict]:
             "cooperation": str(row[_COL["cooperation"]] or "").strip(),
         })
 
+    closed_sheet_ids: set[str] = set()
+    if CLOSED_SHEET_NAME in wb.sheetnames:
+        ws_closed = wb[CLOSED_SHEET_NAME]
+        for row in ws_closed.iter_rows(min_row=3, max_col=25, values_only=True):
+            if len(row) <= _COL["circuit_id"]:
+                continue
+            raw_closed = str(row[_COL["circuit_id"]] or "").strip()
+            ext = extract_international_circuit_id(raw_closed)
+            if ext:
+                closed_sheet_ids.add(_norm_intl(ext))
+                closed_sheet_ids.add(_norm_intl(strip_r_suffix(ext)))
+
+    temp_info = apply_temp_reroutes_from_workbook(
+        wb=wb,
+        open_circuits=circuits,
+        extract_fn=extract_international_circuit_id,
+        norm_fn=_norm_intl,
+        other_main_status_by_id=other_main_status_by_id,
+        closed_sheet_ids=closed_sheet_ids,
+    )
+
     wb.close()
     _data_cache = circuits
+    _temp_reroute_cache = temp_info
     _data_mtime = mtime
     _data_path = path
     return circuits
@@ -203,13 +253,17 @@ def extract_international_circuit_id(raw_value: str) -> str:
     从"电路代号"列中提取国际电路编码。
     规则：
     1. 优先取形如 "SHI/CU-SEL/CU EP025" 的国际编码
-    2. 忽略 BEARER、本地电路编码、纯中文说明
+    2. 忽略 BEARER、本地电路编码、纯中文说明及"已临时导通"前缀标记
     3. 若未匹配到国际编码，则回退到第一条非空、非说明性文本
     """
     if not raw_value:
         return ""
 
-    lines = [line.strip() for line in str(raw_value).splitlines() if line and line.strip()]
+    lines = [
+        strip_temp_marker(line).strip()
+        for line in str(raw_value).splitlines()
+        if line and strip_temp_marker(line).strip()
+    ]
     for line in lines:
         match = _INTERNATIONAL_CIRCUIT_RE.search(line.upper())
         if match:
@@ -217,7 +271,7 @@ def extract_international_circuit_id(raw_value: str) -> str:
 
     for line in lines:
         upper = line.upper()
-        if "BEARER" in upper or "本地电路编码" in line:
+        if "BEARER" in upper or "本地电路编码" in line or "本地电路编号" in line:
             continue
         return line
     return lines[0] if lines else ""
@@ -369,6 +423,11 @@ def analyze(broken_cable_ids: list[str]) -> dict:
     iepl_total     = sum(1 for c in result_circuits if c["type"] == "IEPL")
     iepl_broken    = sum(1 for c in result_circuits if c["type"] == "IEPL" and c["is_broken"])
     iepl_broken_sh = sum(1 for c in result_circuits if c["type"] == "IEPL" and c["is_broken"] and c["is_shanghai"])
+    iepl_broken_sh_outbound = sum(
+        1 for c in result_circuits
+        if c["type"] == "IEPL" and c["is_broken"] and c["is_shanghai"]
+        and is_outbound(c.get("cooperation", ""))
+    )
 
     ip_loss     = sum(bw_to_gbps(c["bandwidth"]) for c in result_circuits if c["type"] == "IP" and c["is_broken"])
     ip_loss_sh  = sum(bw_to_gbps(c["bandwidth"]) for c in result_circuits
@@ -378,10 +437,11 @@ def analyze(broken_cable_ids: list[str]) -> dict:
         "broken_ids": list(broken_ids),
         "circuits": result_circuits,
         "summary": {
-            "iepl_total":      iepl_total,
-            "iepl_broken":     iepl_broken,
-            "iepl_broken_sh":  iepl_broken_sh,
-            "ip_loss_gbps":    round(ip_loss, 4),
-            "ip_loss_sh_gbps": round(ip_loss_sh, 4),
+            "iepl_total":              iepl_total,
+            "iepl_broken":             iepl_broken,
+            "iepl_broken_sh":          iepl_broken_sh,
+            "iepl_broken_sh_outbound": iepl_broken_sh_outbound,
+            "ip_loss_gbps":            round(ip_loss, 4),
+            "ip_loss_sh_gbps":         round(ip_loss_sh, 4),
         },
     }

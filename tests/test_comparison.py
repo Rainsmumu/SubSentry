@@ -132,6 +132,25 @@ class ComparisonScopeTests(unittest.TestCase):
         self.assertEqual(mismatch["manual_status"], "主用")
         self.assertEqual(mismatch["system_status"], "无保护")
 
+    def test_diagnose_missing_explains_diverted_temp_reroute(self):
+        manual_row = {"circuit_id": "SHI/CU-TOK/CU EP097", "routes": ["NCP S3"]}
+        source_index = {
+            "SHI/CU-TOK/CUEP097": [{
+                "status": "开通",
+                "type": "IEPL",
+                "route1": "NCP S3",
+                "route2": "TPE青岛",
+                "route3": "",
+                "route4": "",
+                "temp_reroute": {
+                    "effective_routes_full": ["APG S3", "TPE青岛"],
+                },
+            }],
+        }
+        diag = comparison.diagnose_missing(manual_row, "NCP_S3", source_index)
+        self.assertEqual(diag["cause"], "已临时导通至其他路由")
+        self.assertIn("APG S3", diag["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

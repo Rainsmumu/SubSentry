@@ -257,6 +257,7 @@
   .badge-ip      { background: rgba(14, 132, 100, .1); color: var(--green); }
   .badge-iepl    { background: rgba(161, 98, 7, .1);   color: var(--yellow); }
   .badge-shanghai { background: rgba(15, 111, 128, .1); color: var(--accent-id); }
+  .badge-temp    { background: rgba(14, 116, 144, .11); color: var(--info); }
   html[data-theme="dark"] .badge-broken  { background: rgba(232, 92, 92, .12); }
   html[data-theme="dark"] .badge-primary { background: rgba(221, 171, 74, .1); }
   html[data-theme="dark"] .badge-backup  { background: rgba(90, 163, 216, .12); }
@@ -265,6 +266,12 @@
   html[data-theme="dark"] .badge-ip      { background: rgba(47, 191, 143, .1); }
   html[data-theme="dark"] .badge-iepl    { background: rgba(221, 171, 74, .1); }
   html[data-theme="dark"] .badge-shanghai { background: rgba(127, 212, 232, .1); }
+  html[data-theme="dark"] .badge-temp    { background: rgba(108, 201, 222, .14); color: var(--info); }
+  .warn-banner { background: rgba(161, 98, 7, .07); border: 1px solid rgba(161, 98, 7, .24); border-radius: 8px; }
+  html[data-theme="dark"] .warn-banner { background: rgba(221, 171, 74, .09); border-color: rgba(221, 171, 74, .28); }
+  .collapse-card { background: var(--surface); border: 1px solid var(--border-soft); border-radius: 8px; }
+  .collapse-trigger { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; }
+  .collapse-trigger:hover { color: var(--accent); }
 
   /* SVG 海缆线条动画 */
   .cable-line { stroke-width: 2; fill: none; stroke-linecap: round; transition: stroke .4s, stroke-width .3s; cursor: pointer; }
@@ -432,6 +439,18 @@
                 x-text="dataSource.readable ? '读取正常' : '读取失败'"></span>
           <span class="text-xs t-dim" x-show="dataSource.circuit_count !== null"
                 x-text="'可分析电路 ' + dataSource.circuit_count + ' 条'"></span>
+          <template x-if="dataSource.temp_reroute && dataSource.temp_reroute.sheet_present">
+            <span class="inline-flex items-center gap-2 flex-wrap">
+              <span class="text-xs t-info"
+                    x-text="'生效临时导通 ' + dataSource.temp_reroute.applied_circuit_count + ' 条'"></span>
+              <button type="button"
+                      x-show="dataSource.temp_reroute.warning_count > 0"
+                      class="badge badge-primary cursor-pointer border-0"
+                      @click="showTempWarnings = !showTempWarnings">
+                <span x-text="'临时导通待核验 ' + dataSource.temp_reroute.warning_count + ' 项 ' + (showTempWarnings ? '▴' : '▾')"></span>
+              </button>
+            </span>
+          </template>
           <span class="text-xs t-dim"
                 x-text="dataSource.is_uploaded
                   ? ('上传于 ' + (dataSource.uploaded_at || '').replace('T',' '))
@@ -452,6 +471,33 @@
     </div>
     <div x-show="uploadMsg" x-cloak class="mt-2 text-xs"
          :class="uploadOk ? 't-ok' : 't-crit'" x-text="uploadMsg"></div>
+    <template x-if="showTempWarnings && dataSource && dataSource.temp_reroute && dataSource.temp_reroute.warning_count > 0">
+      <div class="warn-banner p-3 mt-3 text-xs">
+        <div class="font-semibold text-amber-strong mb-2">
+          「临时路由倒接」表以下记录因名称未匹配、原路由不一致或上海出口未写明标准段落，暂未生效覆盖：
+        </div>
+        <div class="overflow-x-auto" style="max-height:220px;overflow-y:auto">
+          <table class="data-table text-xs">
+            <thead>
+              <tr>
+                <th class="text-left t-dim py-1.5 pr-3 font-medium">行号</th>
+                <th class="text-left t-dim py-1.5 pr-3 font-medium">电路/通道名称</th>
+                <th class="text-left t-dim py-1.5 font-medium">未生效原因</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="(w, wi) in dataSource.temp_reroute.warnings" :key="'tw'+wi">
+                <tr>
+                  <td class="py-1.5 pr-3 t-faint whitespace-nowrap" x-text="'第 ' + w.row + ' 行'"></td>
+                  <td class="py-1.5 pr-3 t-id" x-text="w.circuit_name"></td>
+                  <td class="py-1.5 t-secondary" x-text="w.reason"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
   </div>
 
   <div class="main-grid">
@@ -850,18 +896,98 @@
                     <span :class="impactBadgeClass(c.impact_status)" class="badge"
                           x-text="c.impact_status"></span>
                     <span x-show="c.is_shanghai" class="badge badge-shanghai ml-1">沪</span>
+                    <span x-show="c.is_temp_rerouted" class="badge badge-temp ml-1">临时导通</span>
                   </td>
                   <td class="py-2 pr-2 font-medium" x-text="c.customer || '—'"></td>
                   <td class="py-2 pr-2 t-id" x-text="c.circuit_id || '—'"></td>
                   <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_a"></td>
                   <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_b"></td>
                   <td class="py-2 pr-3 font-semibold t-warn whitespace-nowrap" x-text="c.bandwidth"></td>
-                  <td class="py-2 t-dim" x-text="c.route1"></td>
+                  <td class="py-2 t-dim">
+                    <div x-text="c.route1_display || c.route1"></div>
+                    <div x-show="c.is_temp_rerouted && (!c.route1_display || c.route1_display === c.route1) && c.temp_reroute"
+                         class="t-info mt-0.5"
+                         x-text="c.temp_reroute ? ('备：' + c.temp_reroute.new_route + '（原：' + c.temp_reroute.orig_route + '）') : ''"></div>
+                  </td>
                 </tr>
               </template>
             </tbody>
           </table>
         </div>
+
+        <!-- 临时导通参考说明（折叠小卡片，不计入正式通报统计） -->
+        <template x-if="result && tempNoteCount() > 0">
+          <div class="collapse-card mt-4">
+            <button type="button" class="collapse-trigger" @click="showTempNotes = !showTempNotes">
+              <span class="badge badge-temp">临时导通参考</span>
+              <span x-text="'未计入上方通报统计的临时导通相关记录（共 ' + tempNoteCount() + ' 条）'"></span>
+              <span class="ml-auto t-dim text-xs" x-text="showTempNotes ? '收起 ▴' : '展开查看 ▾'"></span>
+            </button>
+            <div x-show="showTempNotes" class="px-3 pb-3 pt-1 text-xs border-t" style="border-color:var(--border-soft)">
+              <template x-if="result.temp_reroute_notes.diverted_away && result.temp_reroute_notes.diverted_away.length > 0">
+                <div class="mt-2">
+                  <div class="font-semibold t-secondary mb-1.5"
+                       x-text="'1. 原经本海缆、此前已临时导通至其他路由（' + result.temp_reroute_notes.diverted_away.length + ' 条，本次未受影响）'"></div>
+                  <div class="overflow-x-auto">
+                    <table class="data-table text-xs">
+                      <thead>
+                        <tr>
+                          <th class="text-left t-dim py-1.5 pr-2 font-medium">国际电路名</th>
+                          <th class="text-left t-dim py-1.5 pr-2 font-medium">性质</th>
+                          <th class="text-left t-dim py-1.5 pr-2 font-medium">客户/用途</th>
+                          <th class="text-left t-dim py-1.5 pr-2 font-medium">带宽</th>
+                          <th class="text-left t-dim py-1.5 font-medium">路由变化（原 → 现有效路由）</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <template x-for="(d, di) in result.temp_reroute_notes.diverted_away" :key="'dv'+di">
+                          <tr>
+                            <td class="py-1.5 pr-2 t-id" x-text="d.circuit_id || '—'"></td>
+                            <td class="py-1.5 pr-2 t-muted whitespace-nowrap" x-text="d.type"></td>
+                            <td class="py-1.5 pr-2 t-secondary" x-text="d.customer || '—'"></td>
+                            <td class="py-1.5 pr-2 font-medium t-warn whitespace-nowrap" x-text="d.bandwidth"></td>
+                            <td class="py-1.5 t-info"
+                                x-text="(d.orig_routes || []).join(' / ') + ' → ' + (d.effective_routes || []).join(' / ')"></td>
+                          </tr>
+                        </template>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </template>
+
+              <template x-if="result.temp_reroute_notes.external_transits && result.temp_reroute_notes.external_transits.length > 0">
+                <div class="mt-3">
+                  <div class="font-semibold t-secondary mb-1.5"
+                       x-text="'2. 外局/非金桥主表临时借道本海缆记录（' + result.temp_reroute_notes.external_transits.length + ' 条，仅提示未纳入通报）'"></div>
+                  <div class="overflow-x-auto">
+                    <table class="data-table text-xs">
+                      <thead>
+                        <tr>
+                          <th class="text-left t-dim py-1.5 pr-2 font-medium">电路/通道名称</th>
+                          <th class="text-left t-dim py-1.5 pr-2 font-medium">速率</th>
+                          <th class="text-left t-dim py-1.5 pr-2 font-medium">路由变化（原路由 → 借道本海缆）</th>
+                          <th class="text-left t-dim py-1.5 font-medium">备注</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <template x-for="(ex, ei) in result.temp_reroute_notes.external_transits" :key="'ex'+ei">
+                          <tr>
+                            <td class="py-1.5 pr-2 t-id" x-text="ex.circuit_name"></td>
+                            <td class="py-1.5 pr-2 font-medium t-warn whitespace-nowrap" x-text="ex.bandwidth || '—'"></td>
+                            <td class="py-1.5 pr-2 t-info"
+                                x-text="(ex.orig_route || '未注明') + ' → ' + ex.new_route"></td>
+                            <td class="py-1.5 t-dim" x-text="ex.note || '—'"></td>
+                          </tr>
+                        </template>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
 
         <!-- 人工对比 -->
         <div class="mt-4 flex items-center gap-3">
@@ -1116,6 +1242,8 @@ function app() {
     form: { cable_id: '', fault_time: '' },
     // 数据源
     dataSource: null,
+    showTempWarnings: false,
+    showTempNotes: false,
     uploading: false,
     uploadMsg: '',
     uploadOk: false,
@@ -1168,6 +1296,8 @@ function app() {
           // 新数据源生效，清空旧结果与对比
           this.result = null;
           this.comparison = null;
+          this.showTempNotes = false;
+          this.showTempWarnings = false;
         }
       } catch (e) {
         this.uploadOk = false;
@@ -1217,6 +1347,7 @@ function app() {
         const data = await res.json();
         if (data.error) { alert(data.error); return; }
         this.result = data;
+        this.showTempNotes = false;
         this.syncWorkflowSelection();
         this.comparison = null;
         this.events  = data.events || [];
@@ -1270,6 +1401,7 @@ function app() {
         if (data.error) { alert(data.error); return; }
         data.event_id = eventId;  // 添加 event_id 用于高亮
         this.result = data;
+        this.showTempNotes = false;
         this.syncWorkflowSelection();
         this.comparison = null;
       } finally {
@@ -1585,6 +1717,13 @@ function app() {
     currentCircuits() {
       if (!this.result) return [];
       return this.circuitTab === 'iepl' ? this.result.iepl : this.result.ip;
+    },
+
+    tempNoteCount() {
+      if (!this.result || !this.result.temp_reroute_notes) return 0;
+      const notes = this.result.temp_reroute_notes;
+      return (notes.diverted_away ? notes.diverted_away.length : 0)
+        + (notes.external_transits ? notes.external_transits.length : 0);
     },
 
     impactBadgeClass(status) {

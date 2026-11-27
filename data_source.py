@@ -36,15 +36,35 @@ UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 CURRENT_FILE = os.path.join(UPLOAD_DIR, "current_circuit_table.xlsx")
 META_FILE = os.path.join(UPLOAD_DIR, "current_meta.json")
 
-# 尚未上传时使用的初始数据源（项目自带样例）
-DEFAULT_SOURCE = os.path.abspath(
-    os.environ.get(
-        "SUBSENTRY_DEFAULT_SOURCE",
-        os.path.join(BASE_DIR, "上海ITMC电路槽路表0407改进版.xlsx"),
-    )
-)
-# 旧版固定文件（作为再兜底，兼容历史部署）
+# 尚未上传时使用的初始数据源（优先环境变量，其次选择项目根目录下最新的槽路表）
 LEGACY_SOURCE = os.path.join(BASE_DIR, "金桥机房电路表.xlsx")
+FALLBACK_0407_SOURCE = os.path.join(BASE_DIR, "上海ITMC电路槽路表0407改进版.xlsx")
+
+
+def _resolve_default_source() -> str:
+    env_source = os.environ.get("SUBSENTRY_DEFAULT_SOURCE")
+    if env_source:
+        return os.path.abspath(env_source)
+    try:
+        candidates = sorted(
+            (
+                os.path.join(BASE_DIR, name)
+                for name in os.listdir(BASE_DIR)
+                if name.startswith("上海ITMC电路槽路表")
+                and os.path.splitext(name)[1].lower() in {".xlsx", ".xlsm"}
+                and not name.startswith("~$")
+            ),
+            key=lambda p: (os.path.getmtime(p), os.path.basename(p)),
+            reverse=True,
+        )
+        if candidates:
+            return candidates[0]
+    except OSError:
+        pass
+    return FALLBACK_0407_SOURCE
+
+
+DEFAULT_SOURCE = _resolve_default_source()
 
 ALLOWED_EXT = {".xlsx", ".xlsm"}
 
@@ -57,8 +77,9 @@ def get_current_path() -> str:
     """返回当前应读取的数据源文件绝对路径（含回退逻辑）。"""
     if os.path.exists(CURRENT_FILE):
         return CURRENT_FILE
-    if os.path.exists(DEFAULT_SOURCE):
-        return DEFAULT_SOURCE
+    default_source = _resolve_default_source()
+    if os.path.exists(default_source):
+        return default_source
     return LEGACY_SOURCE
 
 
@@ -205,6 +226,7 @@ def get_status() -> dict:
         "path": display_path,
         "readable": False,
         "circuit_count": None,
+        "temp_reroute": None,
         "error": None,
     }
 
@@ -212,10 +234,19 @@ def get_status() -> dict:
     # 使每次打开页面都卡数秒。校验只在上传时(save_uploaded)做一次即可；
     # 状态读取直接用带缓存的 load_circuits()，数据源变化时会自动重载。
     try:
-        from circuit_analyzer import load_circuits
+        from circuit_analyzer import get_temp_reroute_info, load_circuits
         circuits = load_circuits()
+        temp_info = get_temp_reroute_info()
         status["readable"] = True
         status["circuit_count"] = len(circuits)
+        status["temp_reroute"] = {
+            "sheet_present": temp_info["sheet_present"],
+            "applied_circuit_count": temp_info["applied_circuit_count"],
+            "applied_row_count": temp_info["applied_row_count"],
+            "external_transit_count": temp_info["external_transit_count"],
+            "warning_count": temp_info["warning_count"],
+            "warnings": temp_info["warnings"],
+        }
     except FileNotFoundError:
         status["error"] = "找不到数据源文件"
     except KeyError:

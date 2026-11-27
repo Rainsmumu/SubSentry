@@ -4,7 +4,7 @@ from report_builder import build_reports
 
 
 class ReportBuilderTests(unittest.TestCase):
-    def test_full_stage_templates_and_wechat_grouping(self):
+    def test_full_stage_templates_and_wechat_outbound_grouping(self):
         event = {
             "cable_id": "TPE_S4",
             "fault_time": "2026-08-30T14:37",
@@ -27,13 +27,27 @@ class ReportBuilderTests(unittest.TestCase):
         summary = {
             "ip_loss_gbps": 13,
             "ip_loss_sh_gbps": 13,
-            "iepl_broken": 3,
-            "iepl_broken_sh": 2,
+            "iepl_broken": 4,
+            "iepl_broken_sh": 3,
+            "iepl_broken_sh_outbound": 2,
         }
         circuits = [
-            {"customer": "中华电信", "site_a": "上海", "site_b": "美国", "bandwidth": "10G"},
-            {"customer": "中华电信", "site_a": "上海", "site_b": "美国", "bandwidth": "10G"},
-            {"customer": "测试客户", "site_a": "北京", "site_b": "日本", "bandwidth": "1G"},
+            {
+                "customer": "中华电信", "site_a": "上海", "site_b": "美国",
+                "bandwidth": "10G", "cooperation": "Outbound",
+            },
+            {
+                "customer": "中华电信", "site_a": "上海", "site_b": "美国",
+                "bandwidth": "10G", "cooperation": "Outbound",
+            },
+            {
+                "customer": "沃达丰项目", "site_a": "上海", "site_b": "日本",
+                "bandwidth": "10G", "cooperation": "Inbound",
+            },
+            {
+                "customer": "测试客户", "site_a": "北京", "site_b": "日本",
+                "bandwidth": "1G", "cooperation": "Outbound",
+            },
         ]
 
         reports = build_reports("TPE_S4", event["fault_time"], summary, circuits, event)
@@ -45,10 +59,11 @@ class ReportBuilderTests(unittest.TestCase):
         first_email = reports["stages"]["first_report"]["email"]
         self.assertIn("标题：8月30日TPE海缆S4段（崇明-淡水）中断", first_email)
         self.assertIn("正文：\n经与崇明登陆站确认", first_email)
-        self.assertIn("中华电信：上海-美国 2*10G", reports["stages"]["impact_report"]["wechat"])
-        self.assertIn("3条客户专线", reports["stages"]["impact_report"]["wechat"])
-        self.assertIn("其中上海落地2条", reports["stages"]["impact_report"]["wechat"])
-        self.assertNotIn("测试客户", reports["stages"]["impact_report"]["wechat"])
+        wechat = reports["stages"]["impact_report"]["wechat"]
+        self.assertIn("4条客户专线中断，其中上海落地Outbound电路2条，具体为：", wechat)
+        self.assertIn("中华电信：上海-美国 2*10G", wechat)
+        self.assertNotIn("沃达丰项目", wechat)
+        self.assertNotIn("测试客户", wechat)
         self.assertNotIn("北京-日本", reports["follow_wechat"])
         self.assertIn("126.4公里", reports["stages"]["breakpoint_report"]["email"])
         self.assertIn("2026年9月2日", reports["stages"]["repair_plan_report"]["sms"])
@@ -67,51 +82,65 @@ class ReportBuilderTests(unittest.TestCase):
             self.assertNotIn("8月30日，", sms)
         self.assertNotIn("8月30日14:37，", sms_reports[0])
 
-    def test_non_shanghai_only_has_no_wechat_details_for_any_cable(self):
+    def test_zero_shanghai_outbound_ends_with_period_without_trailing_placeholder(self):
         from cable_config import CABLES
 
         summary = {
-            "ip_loss_gbps": 20, "ip_loss_sh_gbps": 0,
-            "iepl_broken": 1, "iepl_broken_sh": 0,
+            "ip_loss_gbps": 20,
+            "ip_loss_sh_gbps": 0,
+            "iepl_broken": 2,
+            "iepl_broken_sh": 1,
+            "iepl_broken_sh_outbound": 0,
         }
-        circuits = [{
-            "customer": "经转上海客户", "site_a": "北京", "site_b": "日本",
-            "bandwidth": "10G", "is_shanghai": False,
-        }]
+        circuits = [
+            {
+                "customer": "上海Inbound客户", "site_a": "上海", "site_b": "日本",
+                "bandwidth": "10G", "is_shanghai": True, "cooperation": "Inbound",
+            },
+            {
+                "customer": "经转上海客户", "site_a": "北京", "site_b": "日本",
+                "bandwidth": "10G", "is_shanghai": False, "cooperation": "Outbound",
+            },
+        ]
         for cable in CABLES:
             with self.subTest(cable=cable["id"]):
                 reports = build_reports(cable["id"], "2026-09-11T10:00", summary, circuits)
                 wechat = reports["stages"]["impact_report"]["wechat"]
                 self.assertIn("IP损失20G带宽，其中上海落地0G", wechat)
-                self.assertIn("1条客户专线中断，其中上海落地0条", wechat)
-                self.assertTrue(wechat.endswith("具体为：\n\n无"))
+                self.assertTrue(
+                    wechat.endswith("2）2条客户专线中断，其中上海落地Outbound电路0条。")
+                )
+                self.assertNotIn("具体为", wechat)
+                self.assertNotIn("上海Inbound客户", wechat)
                 self.assertNotIn("经转上海客户", wechat)
                 self.assertEqual(reports["follow_wechat"], wechat)
 
-    def test_analysis_response_keeps_all_circuits_but_limits_wechat_details(self):
+    def test_analysis_response_keeps_full_shanghai_summary_but_limits_wechat_to_outbound(self):
         from copy import deepcopy
         from io import BytesIO
         from unittest.mock import patch
 
         import openpyxl
         from circuit_analyzer import analyze
-        from app import app, _build_analysis_response_from_result
+        from app import app, _build_analysis_response_from_result, _ensure_summary_outbound
         from excel_builder import build_excel
 
-        def circuit(customer, site_a, type_="IEPL", route2=""):
+        def circuit(customer, site_a, type_="IEPL", route2="", cooperation="Outbound"):
             return {
                 "customer": customer, "site_a": site_a, "site_b": "日本",
                 "circuit_id": customer, "bandwidth": "10G", "type": type_,
+                "cooperation": cooperation,
                 "route1": "APG S3", "route2": route2, "route3": "", "route4": "",
             }
 
         circuits = [
-            circuit("上海中断客户", "上海"),
-            circuit("上海中断客户", "上海"),
-            circuit("北京中断客户", "北京"),
-            circuit("上海受保护客户", "上海", route2="TPE S1S"),
-            circuit("上海IP", "上海", "IP"),
-            circuit("北京IP", "北京", "IP"),
+            circuit("上海Outbound客户", "上海", cooperation="Outbound"),
+            circuit("上海Outbound客户", "上海", cooperation="Outbound"),
+            circuit("上海Inbound客户", "上海", cooperation="Inbound"),
+            circuit("北京Outbound客户", "北京", cooperation="Outbound"),
+            circuit("上海受保护客户", "上海", route2="TPE S1S", cooperation="Outbound"),
+            circuit("上海IP", "上海", "IP", cooperation="未注明"),
+            circuit("北京IP", "北京", "IP", cooperation="未注明"),
         ]
         with patch("circuit_analyzer.load_circuits", return_value=circuits):
             result = analyze(["APG_S3"])
@@ -120,13 +149,25 @@ class ReportBuilderTests(unittest.TestCase):
             response = _build_analysis_response_from_result(
                 result, "APG_S3", "2026-09-11T10:00", [], ["APG_S3"]
             ).get_json()
+
+        # 页面统计卡片与主管 Excel 使用的 iepl_broken_sh 保持全量上海落地（3条），微信仅列 Outbound（2条）
+        self.assertEqual(response["summary"]["iepl_broken"], 4)
+        self.assertEqual(response["summary"]["iepl_broken_sh"], 3)
+        self.assertEqual(response["summary"]["iepl_broken_sh_outbound"], 2)
+
         wechat = response["reports"]["follow_wechat"]
-        self.assertIn("3条客户专线中断，其中上海落地2条", wechat)
+        self.assertIn("4条客户专线中断，其中上海落地Outbound电路2条，具体为：", wechat)
         self.assertIn("IP损失20G带宽，其中上海落地10G", wechat)
-        self.assertEqual(wechat.split("具体为：\n\n")[1], "- 上海中断客户：上海-日本 2*10G")
-        self.assertEqual(len(response["iepl"]), 4)
+        self.assertEqual(wechat.split("具体为：\n\n")[1], "- 上海Outbound客户：上海-日本 2*10G")
+        self.assertEqual(len(response["iepl"]), 5)
         self.assertEqual(len(response["ip"]), 2)
         self.assertEqual(result, original)
+
+        # 验证旧快照缺省 iepl_broken_sh_outbound 时的兼容补算
+        legacy_summary = {"iepl_broken": 4, "iepl_broken_sh": 3}
+        backfilled = _ensure_summary_outbound(legacy_summary, result["circuits"])
+        self.assertEqual(backfilled["iepl_broken_sh_outbound"], 2)
+
         workbook = openpyxl.load_workbook(BytesIO(build_excel(
             "APG_S3", "2026-09-11T10:00", result["circuits"]
         )), read_only=True)
@@ -134,7 +175,8 @@ class ReportBuilderTests(unittest.TestCase):
             exported_customers = [row[2] for row in workbook.active.iter_rows(
                 min_row=4, values_only=True
             )]
-            self.assertIn("北京中断客户", exported_customers)
+            self.assertIn("上海Inbound客户", exported_customers)
+            self.assertIn("北京Outbound客户", exported_customers)
             self.assertIn("上海受保护客户", exported_customers)
         finally:
             workbook.close()

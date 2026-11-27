@@ -17,8 +17,15 @@ from datetime import datetime
 
 from flask import Flask, jsonify, render_template, request, Response
 
-from cable_config import CABLES, CABLE_BY_ID
-from circuit_analyzer import analyze, bw_to_gbps, invalidate_cache
+from cable_config import CABLES, CABLE_BY_ID, match_route_to_cable_ids
+from circuit_analyzer import (
+    analyze,
+    bw_to_gbps,
+    get_temp_reroute_info,
+    invalidate_cache,
+    is_outbound,
+    load_circuits,
+)
 from report_builder import build_reports
 from excel_builder import build_excel
 from supervisor_excel import build_supervisor_excel
@@ -316,6 +323,10 @@ def api_update_task(event_id: str):
                 "broken_ids": impact["broken_ids"],
                 "circuits": impact["circuits"],
                 "summary": impact["summary"],
+                "temp_reroute_notes": impact.get(
+                    "temp_reroute_notes",
+                    {"diverted_away": [], "external_transits": []},
+                ),
             }
         elif not completed:
             event.pop("impact_snapshot", None)
@@ -522,6 +533,11 @@ def _summarize_circuits(circuits: list[dict]) -> dict:
     iepl_total     = sum(1 for c in circuits if c["type"] == "IEPL")
     iepl_broken    = sum(1 for c in circuits if c["type"] == "IEPL" and c["is_broken"])
     iepl_broken_sh = sum(1 for c in circuits if c["type"] == "IEPL" and c["is_broken"] and c["is_shanghai"])
+    iepl_broken_sh_outbound = sum(
+        1 for c in circuits
+        if c["type"] == "IEPL" and c["is_broken"] and c["is_shanghai"]
+        and is_outbound(c.get("cooperation", ""))
+    )
     iepl_broken_bw = sum(
         bw_to_gbps(c["bandwidth"])
         for c in circuits if c["type"] == "IEPL" and c["is_broken"]
@@ -530,6 +546,12 @@ def _summarize_circuits(circuits: list[dict]) -> dict:
         bw_to_gbps(c["bandwidth"])
         for c in circuits
         if c["type"] == "IEPL" and c["is_broken"] and c["is_shanghai"]
+    )
+    iepl_broken_sh_outbound_bw = sum(
+        bw_to_gbps(c["bandwidth"])
+        for c in circuits
+        if c["type"] == "IEPL" and c["is_broken"] and c["is_shanghai"]
+        and is_outbound(c.get("cooperation", ""))
     )
 
     ip_loss    = sum(bw_to_gbps(c["bandwidth"]) for c in circuits if c["type"] == "IP" and c["is_broken"])
@@ -540,13 +562,86 @@ def _summarize_circuits(circuits: list[dict]) -> dict:
     )
 
     return {
-        "iepl_total":      iepl_total,
-        "iepl_broken":     iepl_broken,
-        "iepl_broken_sh":  iepl_broken_sh,
-        "iepl_broken_gbps": round(iepl_broken_bw, 4),
-        "iepl_broken_sh_gbps": round(iepl_broken_sh_bw, 4),
-        "ip_loss_gbps":    round(ip_loss, 4),
-        "ip_loss_sh_gbps": round(ip_loss_sh, 4),
+        "iepl_total":                   iepl_total,
+        "iepl_broken":                  iepl_broken,
+        "iepl_broken_sh":               iepl_broken_sh,
+        "iepl_broken_sh_outbound":      iepl_broken_sh_outbound,
+        "iepl_broken_gbps":             round(iepl_broken_bw, 4),
+        "iepl_broken_sh_gbps":          round(iepl_broken_sh_bw, 4),
+        "iepl_broken_sh_outbound_gbps": round(iepl_broken_sh_outbound_bw, 4),
+        "ip_loss_gbps":                 round(ip_loss, 4),
+        "ip_loss_sh_gbps":              round(ip_loss_sh, 4),
+    }
+
+
+def _ensure_summary_outbound(summary: dict, circuits: list[dict]) -> dict:
+    """兼容旧版保存的 impact_snapshot（缺少 Outbound 汇总字段时动态补算）。"""
+    if "iepl_broken_sh_outbound" in summary:
+        return summary
+    computed = _summarize_circuits(circuits)
+    return {
+        **summary,
+        "iepl_broken_sh_outbound": computed["iepl_broken_sh_outbound"],
+        "iepl_broken_sh_outbound_gbps": computed["iepl_broken_sh_outbound_gbps"],
+    }
+
+
+def _build_temp_reroute_notes(cable_id: str) -> dict:
+    """
+    构建当前故障海缆的临时导通参考说明（仅前端折叠卡片展示，不计入正式通报统计）：
+      - diverted_away:     常态经本海缆、但此前已在「临时路由倒接」导走而未受本次影响的电路
+      - external_transits: 常态不经金桥主表、临时借道本海缆的记录（边界 ①）
+    """
+    empty = {"diverted_away": [], "external_transits": []}
+    if not cable_id:
+        return empty
+
+    try:
+        all_circuits = load_circuits()
+        temp_info = get_temp_reroute_info()
+    except Exception:
+        return empty
+
+    diverted_away = []
+    for c in all_circuits:
+        if not c.get("is_temp_rerouted"):
+            continue
+        orig_routes = c.get("orig_routes") or []
+        eff_routes = c.get("effective_routes") or []
+        orig_hit = any(cable_id in match_route_to_cable_ids(leg) for leg in orig_routes)
+        eff_hit = any(cable_id in match_route_to_cable_ids(leg) for leg in eff_routes)
+        if orig_hit and not eff_hit:
+            tr = c.get("temp_reroute") or {}
+            diverted_away.append({
+                "circuit_id": c.get("circuit_id", ""),
+                "customer": c.get("customer", ""),
+                "type": c.get("source_type") or c.get("type", ""),
+                "site_a": c.get("site_a", ""),
+                "site_b": c.get("site_b", ""),
+                "bandwidth": c.get("bandwidth", ""),
+                "channel_name": tr.get("channel_name", ""),
+                "orig_routes": orig_routes,
+                "effective_routes": eff_routes,
+            })
+
+    external_transits = [
+        {
+            "row": item["row"],
+            "customer": item.get("customer", ""),
+            "channel_name": item.get("channel_name", ""),
+            "circuit_name": item.get("circuit_name", ""),
+            "bandwidth": item.get("bandwidth", ""),
+            "orig_route": item.get("orig_route", ""),
+            "new_route": item.get("new_route", ""),
+            "note": item.get("note", ""),
+        }
+        for item in temp_info.get("external_transits", [])
+        if cable_id in item.get("matched_cable_ids", [])
+    ]
+
+    return {
+        "diverted_away": diverted_away,
+        "external_transits": external_transits,
     }
 
 
@@ -559,10 +654,15 @@ def _analyze_event_independent_impact(
     """
     if use_snapshot and target_event.get("impact_snapshot"):
         snapshot = target_event["impact_snapshot"]
+        snap_circuits = snapshot["circuits"]
         return {
             "broken_ids": snapshot["broken_ids"],
-            "circuits": snapshot["circuits"],
-            "summary": snapshot["summary"],
+            "circuits": snap_circuits,
+            "summary": _ensure_summary_outbound(snapshot["summary"], snap_circuits),
+            "temp_reroute_notes": snapshot.get(
+                "temp_reroute_notes",
+                {"diverted_away": [], "external_transits": []},
+            ),
         }
 
     broken_before, broken_after = _get_broken_ids_before_after_event(state, target_event)
@@ -590,6 +690,7 @@ def _analyze_event_independent_impact(
         "broken_ids": after_result["broken_ids"],
         "circuits": independent_circuits,
         "summary": _summarize_circuits(independent_circuits),
+        "temp_reroute_notes": _build_temp_reroute_notes(target_event.get("cable_id", "")),
     }
 
 
@@ -657,6 +758,10 @@ def _build_analysis_response_from_result(
         },
         "iepl":       iepl_circuits,
         "ip":         ip_circuits,
+        "temp_reroute_notes": result.get(
+            "temp_reroute_notes",
+            {"diverted_away": [], "external_transits": []},
+        ),
         "events":     events,
         "cables": [
             {"id": c["id"], "status": "broken" if c["id"] in set(broken) else "normal"}

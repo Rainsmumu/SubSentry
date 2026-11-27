@@ -28,6 +28,7 @@ APP_ITEMS=(
   fault_workflow.py
   report_builder.py
   supervisor_excel.py
+  temp_reroute.py
   requirements.txt
   windows_manage.py
   README.md
@@ -39,6 +40,7 @@ APP_ITEMS=(
   tests/test_fault_workflow.py
   tests/test_report_builder.py
   tests/test_supervisor_excel.py
+  tests/test_temp_reroute.py
   tests/test_windows_manage.py
 )
 
@@ -79,28 +81,51 @@ fi
 
 mkdir -p "$RELEASE_DIR" "$BUILD_DIR" "$WHEEL_CACHE"
 
-echo "Downloading Windows Python 3.12 x64 wheels..."
-python3 -m pip download \
-  --requirement "$ROOT/requirements.txt" \
-  --dest "$WHEEL_CACHE" \
-  --only-binary=:all: \
-  --platform win_amd64 \
-  --implementation cp \
-  --python-version 312 \
-  --trusted-host pypi.org \
-  --trusted-host files.pythonhosted.org
+echo "Verifying / preparing Windows Python 3.12 x64 wheels..."
+WHEEL_CHECK_DIR="$BUILD_DIR/.wheel-check"
+mkdir -p "$WHEEL_CHECK_DIR"
+if ! (
+  python3 -m pip download \
+    --no-index \
+    --find-links "$WHEEL_CACHE" \
+    --requirement "$ROOT/requirements.txt" \
+    --dest "$WHEEL_CHECK_DIR" \
+    --only-binary=:all: \
+    --platform win_amd64 \
+    --implementation cp \
+    --python-version 312 >/dev/null 2>&1 \
+  && python3 -m pip download \
+    --no-index \
+    --find-links "$WHEEL_CACHE" \
+    colorama==0.4.6 \
+    --dest "$WHEEL_CHECK_DIR" \
+    --only-binary=:all: \
+    --platform win_amd64 \
+    --implementation cp \
+    --python-version 312 >/dev/null 2>&1
+); then
+  echo "Downloading missing Windows Python 3.12 x64 wheels..."
+  python3 -m pip download \
+    --requirement "$ROOT/requirements.txt" \
+    --dest "$WHEEL_CACHE" \
+    --only-binary=:all: \
+    --platform win_amd64 \
+    --implementation cp \
+    --python-version 312 \
+    --trusted-host pypi.org \
+    --trusted-host files.pythonhosted.org
 
-# pip evaluates platform markers on the macOS build host, so include the
-# Windows-only terminal dependency explicitly.
-python3 -m pip download \
-  colorama==0.4.6 \
-  --dest "$WHEEL_CACHE" \
-  --only-binary=:all: \
-  --platform win_amd64 \
-  --implementation cp \
-  --python-version 312 \
-  --trusted-host pypi.org \
-  --trusted-host files.pythonhosted.org
+  python3 -m pip download \
+    colorama==0.4.6 \
+    --dest "$WHEEL_CACHE" \
+    --only-binary=:all: \
+    --platform win_amd64 \
+    --implementation cp \
+    --python-version 312 \
+    --trusted-host pypi.org \
+    --trusted-host files.pythonhosted.org
+fi
+rm -rf "$WHEEL_CHECK_DIR"
 
 copy_items() {
   local destination="$1"

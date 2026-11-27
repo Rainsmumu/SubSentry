@@ -108,18 +108,31 @@ def build_reports(
         f"关于{month_day}{cable_name}海缆{segment}段方向中断，"
         f"影响{direction}方向业务电路，具体影响清单见附件。"
     )
-    # 微信“具体为”承接上海落地数量；总影响统计仍使用完整汇总。
-    shanghai_broken_circuits = [
+    # 微信“具体为”仅统计并列出上海落地的 Outbound 中断客户专线；总中断条数仍使用完整汇总。
+    shanghai_outbound_circuits = [
         circuit for circuit in broken_customer_circuits
         if circuit.get("is_shanghai", circuit.get("site_a") == "上海")
+        and str(circuit.get("cooperation", "")).strip().upper() == "OUTBOUND"
     ]
-    detail_text = _group_wechat_details(shanghai_broken_circuits)
+    sh_outbound_count = summary.get(
+        "iepl_broken_sh_outbound", len(shanghai_outbound_circuits)
+    )
+    if sh_outbound_count > 0:
+        detail_text = _group_wechat_details(shanghai_outbound_circuits)
+        wechat_line2 = (
+            f"2）{summary['iepl_broken']}条客户专线中断，"
+            f"其中上海落地Outbound电路{sh_outbound_count}条，具体为：\n\n{detail_text}"
+        )
+    else:
+        wechat_line2 = (
+            f"2）{summary['iepl_broken']}条客户专线中断，"
+            "其中上海落地Outbound电路0条。"
+        )
     impact_wechat = (
         f"{month_day}{hhmm}，{cable_name}海缆{segment}段{landing}出口中断，受影响情况：\n"
         f"1）IP损失{format_gbps(summary['ip_loss_gbps'])}带宽，其中上海落地"
         f"{format_gbps(summary['ip_loss_sh_gbps'])}。\n"
-        f"2）{summary['iepl_broken']}条客户专线中断，其中上海落地"
-        f"{summary['iepl_broken_sh']}条，具体为：\n\n{detail_text}"
+        f"{wechat_line2}"
     )
 
     distance = fields["breakpoint_report"].get("distance_km") or "XX"

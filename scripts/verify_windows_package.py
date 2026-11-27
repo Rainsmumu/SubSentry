@@ -20,6 +20,7 @@ APP_FILES = {
     "fault_workflow.py",
     "report_builder.py",
     "supervisor_excel.py",
+    "temp_reroute.py",
     "requirements.txt",
     "windows_manage.py",
     "templates/index.html",
@@ -31,6 +32,7 @@ APP_FILES = {
     "tests/test_fault_workflow.py",
     "tests/test_report_builder.py",
     "tests/test_supervisor_excel.py",
+    "tests/test_temp_reroute.py",
     "tests/test_windows_manage.py",
 }
 

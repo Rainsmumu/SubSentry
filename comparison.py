@@ -116,9 +116,17 @@ def load_manual(cable_id: str) -> list[dict]:
 def _diff_reason_system_only(c: dict) -> str:
     """系统多出电路的可能原因。"""
     reasons = []
+    if c.get("is_temp_rerouted") and c.get("temp_reroute"):
+        tr = c["temp_reroute"]
+        orig_txt = " / ".join(tr.get("orig_routes_full") or [tr.get("orig_route", "")])
+        eff_txt = " / ".join(tr.get("effective_routes_full") or [tr.get("new_route", "")])
+        reasons.append(
+            f"该电路存在生效的临时路由导通（原：{orig_txt} → 现：{eff_txt}），静态人工清单未包含临时导通变化"
+        )
     if not c.get("circuit_id"):
         reasons.append("系统侧国际电路名提取失败，人工可能已收录但未匹配上")
-    reasons.append("人工清单可能未收录该电路（漏记或版本较旧）")
+    if not c.get("is_temp_rerouted"):
+        reasons.append("人工清单可能未收录该电路（漏记或版本较旧）")
     return "；".join(reasons)
 
 
@@ -164,17 +172,27 @@ def _status_group(status: str) -> str:
     return normalized
 
 
-def _status_mismatch_reason(manual_status: str, system_status: str) -> str:
+def _status_mismatch_reason(
+    manual_status: str, system_status: str, hit: dict | None = None
+) -> str:
     """根据人工与系统状态组合，给出便于复核的差异说明。"""
     manual_group = _status_group(manual_status)
     system_group = _status_group(system_status)
     if manual_group == "中断" and system_group in {"主用", "备用"}:
-        return "人工判定业务中断，但系统认为仍有一条路由存活，需核对备用路由是否真实有效。"
-    if system_group == "中断" and manual_group in {"主用", "备用"}:
-        return "系统判定可用路由已全部中断，但人工清单认为仍有保护，需核对路由字段是否缺失或过期。"
-    if {manual_group, system_group} == {"主用", "备用"}:
-        return "人工与系统对主备路由的顺序认定相反，需核对第一路由和备用路由的业务口径。"
-    return "人工状态与系统状态不一致，需结合两侧路由信息复核。"
+        base = "人工判定业务中断，但系统认为仍有一条路由存活，需核对备用路由是否真实有效。"
+    elif system_group == "中断" and manual_group in {"主用", "备用"}:
+        base = "系统判定可用路由已全部中断，但人工清单认为仍有保护，需核对路由字段是否缺失或过期。"
+    elif {manual_group, system_group} == {"主用", "备用"}:
+        base = "人工与系统对主备路由的顺序认定相反，需核对第一路由和备用路由的业务口径。"
+    else:
+        base = "人工状态与系统状态不一致，需结合两侧路由信息复核。"
+
+    if hit and hit.get("is_temp_rerouted") and hit.get("temp_reroute"):
+        tr = hit["temp_reroute"]
+        orig_txt = " / ".join(tr.get("orig_routes_full") or [tr.get("orig_route", "")])
+        eff_txt = " / ".join(tr.get("effective_routes_full") or [tr.get("new_route", "")])
+        base += f"（注：该电路存在生效的临时路由导通，原：{orig_txt} → 现：{eff_txt}）"
+    return base
 
 
 def _first_nonempty(items: list[str]) -> str:
@@ -224,7 +242,28 @@ def diagnose_missing(m: dict, cable_id: str, source_index: dict) -> dict:
     def _routes(r):
         return [r["route1"], r["route2"], r["route3"], r["route4"]]
 
-    # 3) 若某匹配行本应被系统命中（开通 + 性质合规 + 路由能匹配到该段落），
+    # 3) 若该电路在主表原经此海缆，但已在「临时路由倒接」中导通至其他路由，给出明确说明
+    for r in consider:
+        nonempty = [x for x in _routes(r) if x]
+        tr = r.get("temp_reroute")
+        if r["status"] == "开通" and r["type"] in _VALID_TYPES and tr:
+            eff_routes = tr.get("effective_routes_full") or []
+            orig_hits = any(cable_id in match_route_to_cable_ids(x) for x in nonempty)
+            eff_hits = any(cable_id in match_route_to_cable_ids(x) for x in eff_routes)
+            if orig_hits and not eff_hits:
+                return {
+                    "found_in_source": True,
+                    "source_status": r["status"],
+                    "source_type": r["type"],
+                    "source_routes": eff_routes,
+                    "cause": "已临时导通至其他路由",
+                    "detail": (
+                        f"该电路在主表原经「{' / '.join(nonempty)}」，但「临时路由倒接」表显示当前已临时导通至"
+                        f"「{' / '.join(eff_routes)}」，故系统未将其计入 {cname} {seg} 的故障影响。"
+                    ),
+                }
+
+    # 4) 若某匹配行本应被系统命中（开通 + 性质合规 + 路由能匹配到该段落），
     #    说明问题出在对比匹配环节而非分析环节
     for r in consider:
         nonempty = [x for x in _routes(r) if x]
@@ -364,7 +403,7 @@ def compare(cable_id: str) -> dict:
         else:
             status_mismatch.append({
                 **record,
-                "reason": _status_mismatch_reason(manual_status, system_status),
+                "reason": _status_mismatch_reason(manual_status, system_status, hit),
             })
 
     # 第一轮：全部按国际电路名精确匹配（先把能对上名字的都对上，
