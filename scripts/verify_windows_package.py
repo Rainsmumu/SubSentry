@@ -20,15 +20,18 @@ APP_FILES = {
     "fault_workflow.py",
     "report_builder.py",
     "supervisor_excel.py",
+    "sync_current_faults.py",
     "temp_reroute.py",
     "requirements.txt",
     "windows_manage.py",
     "templates/index.html",
+    "templates/drill.html",
     "static/vendor/alpine.min.js",
     "static/vendor/tailwindcss.js",
     "tests/test_cable_config.py",
     "tests/test_comparison.py",
     "tests/test_excel_builder.py",
+    "tests/test_fault_lifecycle_and_locks.py",
     "tests/test_fault_workflow.py",
     "tests/test_report_builder.py",
     "tests/test_supervisor_excel.py",
@@ -48,6 +51,7 @@ ROOT_FILES = {
     "set_env.bat",
     "start.bat",
     "stop_subsentry.bat",
+    "sync_current_faults.bat",
     "windows_manage.py",
 }
 
@@ -118,6 +122,7 @@ def verify_update(path: Path, version: str) -> None:
     root = f"SubSentry_Update_{version}"
     required = {
         f"{root}/install_update.bat",
+        f"{root}/sync_current_faults.bat",
         f"{root}/windows_manage.py",
         f"{root}/PACKAGE_VERSION.txt",
         f"{root}/SHA256SUMS.txt",

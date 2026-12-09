@@ -1,4 +1,4 @@
-"""故障事件的五阶段流程、字段和渠道完成状态。"""
+"""故障事件的五阶段流程、字段、渠道完成状态及独立「海缆已修复」生命周期。"""
 
 from __future__ import annotations
 
@@ -80,6 +80,30 @@ DEFAULT_FIELDS = {
 }
 
 
+def parse_iso_datetime(value: str) -> datetime:
+    """解析常见故障/修复时间字符串。"""
+    text = str(value or "").strip()
+    for fmt in (
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M:%S",
+    ):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            pass
+    raise ValueError(f"时间格式无效：{value}（应为 YYYY-MM-DD HH:MM）")
+
+
+def normalize_iso_minutes(value: str) -> str:
+    """规范化时间为 YYYY-MM-DDTHH:MM 格式（若带秒则保留到秒）。"""
+    dt = parse_iso_datetime(value)
+    if dt.second:
+        return dt.strftime("%Y-%m-%dT%H:%M:%S")
+    return dt.strftime("%Y-%m-%dT%H:%M")
+
+
 def applicable_stage_ids(cable: dict) -> list[str]:
     if cable.get("workflow_type") == "nanhui_impact_only":
         return ["impact_report"]
@@ -87,7 +111,13 @@ def applicable_stage_ids(cable: dict) -> list[str]:
 
 
 def ensure_event_workflow(event: dict) -> dict:
-    """补齐旧事件缺少的流程结构，保留已有字段和完成记录。"""
+    """补齐旧事件缺少的流程结构与生命周期字段，保留已有字段和完成记录。"""
+    event.setdefault("repaired_at", "")
+    event.setdefault("repair_note", "")
+    event.setdefault("source_note", "")
+    event.setdefault("edit_history", [])
+    event.setdefault("snapshot_history", [])
+
     workflow = event.setdefault("workflow", {})
     fields = workflow.setdefault("fields", {})
     tasks = workflow.setdefault("tasks", {})
@@ -125,14 +155,69 @@ def stage_completed(event: dict, stage_id: str) -> bool:
 
 
 def event_resolved_at(event: dict) -> str:
-    """终报全部渠道完成时间；未完成终报时返回空字符串。"""
+    """
+    判断海缆故障是否已恢复并返回恢复时间（R1）：
+      1. 优先读取独立的 repaired_at（南汇与崇明通用的一键「海缆已修复」）；
+      2. 兼容老数据：若 final_report 全部渠道已完成，优先取 actual_restore_time，否则取渠道完成时间。
+    未恢复时返回空字符串。
+    """
+    repaired_at = str(event.get("repaired_at") or "").strip()
+    if repaired_at:
+        return repaired_at
+
     if not stage_completed(event, "final_report"):
         return ""
+    actual_restore = str(
+        event["workflow"]["fields"]["final_report"].get("actual_restore_time", "")
+    ).strip()
+    if actual_restore:
+        return actual_restore
     tasks = event["workflow"]["tasks"]["final_report"].values()
     times = [item.get("completed_at", "") for item in tasks if item.get("completed_at")]
-    return max(times) if times else event["workflow"]["fields"]["final_report"].get(
-        "actual_restore_time", ""
-    )
+    return max(times) if times else ""
+
+
+def mark_event_repaired(event: dict, repaired_at: str, repair_note: str = "") -> None:
+    """标记海缆已修复（保留历史记录，退出并发中断集合）。"""
+    ensure_event_workflow(event)
+    norm_repaired = normalize_iso_minutes(repaired_at)
+    repair_dt = parse_iso_datetime(norm_repaired)
+    if event.get("fault_time"):
+        try:
+            fault_dt = parse_iso_datetime(event["fault_time"])
+            if repair_dt < fault_dt:
+                raise ValueError("修复时间不能早于故障发生时间")
+        except ValueError as exc:
+            if "不能早于" in str(exc):
+                raise
+
+    old_val = event.get("repaired_at", "")
+    event["repaired_at"] = norm_repaired
+    event["repair_note"] = str(repair_note or "").strip()
+    event["edit_history"].append({
+        "action": "mark_repaired",
+        "at": datetime.now().isoformat(timespec="seconds"),
+        "old_value": old_val,
+        "new_value": norm_repaired,
+        "note": event["repair_note"],
+    })
+
+
+def reopen_repaired_event(event: dict, reason: str) -> None:
+    """撤销「海缆已修复」状态（受保护操作，需记录原因）。"""
+    ensure_event_workflow(event)
+    reason_clean = str(reason or "").strip()
+    if not reason_clean:
+        raise ValueError("撤销已修复状态必须填写原因")
+    old_val = event.get("repaired_at", "")
+    event["repaired_at"] = ""
+    event["edit_history"].append({
+        "action": "reopen_repair",
+        "at": datetime.now().isoformat(timespec="seconds"),
+        "old_value": old_val,
+        "new_value": "",
+        "reason": reason_clean,
+    })
 
 
 def _previous_applicable_completed(event: dict, cable: dict, stage_id: str) -> bool:
@@ -192,14 +277,19 @@ def workflow_view(event: dict, cable: dict) -> dict:
         })
 
     total = len(applicable)
+    resolved_at = event_resolved_at(event)
+    repaired_at = str(event.get("repaired_at") or "").strip()
     return {
         "type": cable.get("workflow_type"),
         "stages": stage_views,
         "completed_count": completed_count,
         "total_count": total,
         "progress_percent": round(completed_count * 100 / total) if total else 0,
-        "resolved": bool(event_resolved_at(event)),
-        "resolved_at": event_resolved_at(event),
+        "resolved": bool(resolved_at),
+        "resolved_at": resolved_at,
+        "repaired_at": repaired_at,
+        "repair_note": event.get("repair_note", ""),
+        "resolved_by": "manual_repair" if repaired_at else ("final_report" if resolved_at else ""),
     }
 
 
@@ -207,7 +297,6 @@ def update_stage_fields(event: dict, stage_id: str, values: dict) -> None:
     if stage_id not in STAGE_BY_ID:
         raise ValueError("无效的传报阶段")
     ensure_event_workflow(event)
-    # 旧版本可能已完成渠道确认，但尚不存在后来新增的必填字段；允许补录一次。
     if stage_completed(event, stage_id) and stage_ready(event, stage_id):
         raise ValueError("该阶段已经完成，历史传报内容已锁定")
     allowed = set(DEFAULT_FIELDS[stage_id])

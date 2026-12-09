@@ -12,6 +12,8 @@ venv/
 
 # Runtime state
 data/fault_state.json
+data/backups/
+data/uploads/
 
 # Local business data and generated Excel reports
 *.xlsx
@@ -26,6 +28,8 @@ wheels/
 python-installer/
 *.zip
 *.tar.gz
+*.rar
+*.7z
 
 # Personal award/application materials (not part of the app)
 申报材料/

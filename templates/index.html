@@ -269,6 +269,13 @@
   html[data-theme="dark"] .badge-temp    { background: rgba(108, 201, 222, .14); color: var(--info); }
   .warn-banner { background: rgba(161, 98, 7, .07); border: 1px solid rgba(161, 98, 7, .24); border-radius: 8px; }
   html[data-theme="dark"] .warn-banner { background: rgba(221, 171, 74, .09); border-color: rgba(221, 171, 74, .28); }
+  .crit-banner { background: rgba(207, 64, 64, .06); border: 1px solid rgba(207, 64, 64, .28); border-radius: 8px; }
+  html[data-theme="dark"] .crit-banner { background: rgba(232, 92, 92, .09); border-color: rgba(232, 92, 92, .32); }
+  .btn-success { background: var(--green); color: #fff; border: none; border-radius: 7px; padding: 6px 13px; font-weight: 600; font-size: 12.5px; cursor: pointer; transition: opacity .15s; }
+  .btn-success:hover { opacity: .9; }
+  .btn-success:disabled { opacity: .45; cursor: not-allowed; }
+  .modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(10, 18, 24, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .modal-box { width: 100%; max-width: 580px; max-height: 90vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 11px; box-shadow: var(--shadow-pop); padding: 20px; }
   .collapse-card { background: var(--surface); border: 1px solid var(--border-soft); border-radius: 8px; }
   .collapse-trigger { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; }
   .collapse-trigger:hover { color: var(--accent); }
@@ -407,6 +414,12 @@
       <span class="segment-count-dot"></span>
       8 条海缆段落
     </div>
+    <a href="/drill" class="theme-toggle" style="text-decoration:none" title="模拟演练（不计入正式故障记录）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="5 3 19 12 5 21 5 3"/>
+      </svg>
+      <span class="theme-toggle-label">模拟演练</span>
+    </a>
     <button id="theme-toggle" class="theme-toggle" type="button" onclick="toggleTheme()" aria-label="切换至夜间模式" title="切换至夜间模式">
       <span class="theme-light-content">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -430,7 +443,7 @@
 
   <!-- ── 数据源（槽路表）状态条 ── -->
   <div class="card p-4 mb-6">
-    <div class="flex items-center gap-4 flex-wrap">
+    <div class="flex items-center gap-3 flex-wrap">
       <div class="section-title">当前数据源</div>
       <template x-if="dataSource">
         <div class="flex items-center gap-3 flex-wrap text-sm">
@@ -442,19 +455,22 @@
           <template x-if="dataSource.temp_reroute && dataSource.temp_reroute.sheet_present">
             <span class="inline-flex items-center gap-2 flex-wrap">
               <span class="text-xs t-info"
-                    x-text="'生效临时导通 ' + dataSource.temp_reroute.applied_circuit_count + ' 条'"></span>
+                    x-text="'临时导通 ' + dataSource.temp_reroute.applied_circuit_count + ' 条'"></span>
               <button type="button"
                       x-show="dataSource.temp_reroute.warning_count > 0"
                       class="badge badge-primary cursor-pointer border-0"
                       @click="showTempWarnings = !showTempWarnings">
-                <span x-text="'临时导通待核验 ' + dataSource.temp_reroute.warning_count + ' 项 ' + (showTempWarnings ? '▴' : '▾')"></span>
+                <span x-text="'待核对 ' + dataSource.temp_reroute.warning_count + ' 项 ' + (showTempWarnings ? '▴' : '▾')"></span>
               </button>
             </span>
           </template>
           <span class="text-xs t-dim"
                 x-text="dataSource.is_uploaded
-                  ? ('上传于 ' + (dataSource.uploaded_at || '').replace('T',' '))
-                  : '（项目自带默认样例，未上传）'"></span>
+                  ? ('上传于 ' + (dataSource.uploaded_at || '').replace('T',' ').slice(0, 16))
+                  : '默认槽路表'"></span>
+          <span class="badge badge-primary"
+                x-show="dataSource.is_uploaded && dataSource.age_days > 7"
+                x-text="'已 ' + dataSource.age_days + ' 天未更新'"></span>
           <span class="text-xs t-crit" x-show="dataSource.error" x-text="dataSource.error"></span>
         </div>
       </template>
@@ -471,18 +487,20 @@
     </div>
     <div x-show="uploadMsg" x-cloak class="mt-2 text-xs"
          :class="uploadOk ? 't-ok' : 't-crit'" x-text="uploadMsg"></div>
+
+    <!-- 临时导通待核对明细 -->
     <template x-if="showTempWarnings && dataSource && dataSource.temp_reroute && dataSource.temp_reroute.warning_count > 0">
       <div class="warn-banner p-3 mt-3 text-xs">
         <div class="font-semibold text-amber-strong mb-2">
-          「临时路由倒接」表以下记录因名称未匹配、原路由不一致或上海出口未写明标准段落，暂未生效覆盖：
+          「临时路由倒接」表以下记录未生效覆盖，请在源表中核对：
         </div>
         <div class="overflow-x-auto" style="max-height:220px;overflow-y:auto">
           <table class="data-table text-xs">
             <thead>
               <tr>
                 <th class="text-left t-dim py-1.5 pr-3 font-medium">行号</th>
-                <th class="text-left t-dim py-1.5 pr-3 font-medium">电路/通道名称</th>
-                <th class="text-left t-dim py-1.5 font-medium">未生效原因</th>
+                <th class="text-left t-dim py-1.5 pr-3 font-medium">电路名称</th>
+                <th class="text-left t-dim py-1.5 font-medium">原因</th>
               </tr>
             </thead>
             <tbody>
@@ -627,11 +645,11 @@
               <input x-model="form.fault_time" type="datetime-local"
                      class="input input-uniform flex-1 min-w-0">
               <button type="button" class="btn-ghost shrink-0"
-                      @click="form.fault_time = nowLocalInputValue()">此刻</button>
+                     @click="form.fault_time = nowLocalInputValue()">此刻</button>
             </div>
           </div>
           <button class="btn-primary w-full" :disabled="loading || !form.cable_id || !form.fault_time"
-                  @click="submitFault()">
+                  @click="startSubmitFault()">
             <span x-show="!loading" class="btn-label justify-center">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
               生成通报
@@ -642,24 +660,86 @@
       </div>
 
       <!-- 故障记录 -->
-      <div class="card p-4" x-show="events.length > 0">
+      <div class="card p-4" x-show="events.length > 0 || deletedEvents.length > 0">
         <div class="section-title mb-3">
           故障记录 (<span x-text="events.length"></span>)
           <span class="ml-auto section-meta">点击查看通报</span>
         </div>
         <div class="flex flex-col gap-2">
           <template x-for="ev in events" :key="ev.id">
-            <div class="flex items-center justify-between gap-2 p-2 rounded cursor-pointer transition-all"
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded cursor-pointer transition-all"
                  :class="result && result.event_id === ev.id ? 'timeline-event-active' : 'timeline-event'"
                  @click="loadFaultReport(ev.id)">
-              <div>
-                <span class="t-crit font-semibold text-sm"
+              <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                <span class="font-semibold text-sm"
+                      :class="eventIsResolved(ev) ? 't-secondary' : 't-crit'"
                       x-text="cableLabel(ev.cable_id)"></span>
-                <span class="t-dim text-xs ml-2" x-text="formatTime(ev.fault_time)"></span>
-                <span class="badge ml-1" :class="eventIsResolved(ev) ? 'badge-normal' : 'badge-broken'"
-                      x-text="eventIsResolved(ev) ? '已终报' : '处理中'"></span>
+                <span class="t-dim text-xs" x-text="formatTime(ev.fault_time)"></span>
+                <span class="badge" :class="eventIsResolved(ev) ? 'badge-normal' : 'badge-broken'"
+                      x-text="eventStatusText(ev)"></span>
               </div>
-              <button class="btn-danger" @click.stop="removeFault(ev.id)">删除</button>
+              <button type="button" x-show="!eventIsResolved(ev)"
+                      class="btn-ghost text-xs py-1 px-2.5 shrink-0"
+                      @click.stop="openRepairModal(ev, false)">已修复</button>
+            </div>
+          </template>
+        </div>
+
+        <template x-if="deletedEvents.length > 0">
+          <div class="mt-3 pt-2.5 border-t text-xs" style="border-color:var(--border-soft)">
+            <button type="button" class="t-dim hover:underline cursor-pointer bg-transparent border-0 p-0"
+                    @click="showDeletedEvents = !showDeletedEvents">
+              <span x-text="'已删除记录 (' + deletedEvents.length + ') ' + (showDeletedEvents ? '▴' : '▾')"></span>
+            </button>
+            <div x-show="showDeletedEvents" class="mt-2 flex flex-col gap-1.5">
+              <template x-for="dev in deletedEvents" :key="'del_' + dev.id">
+                <div class="surface-muted p-2 rounded flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span class="font-medium t-secondary" x-text="anyCableLabel(dev.cable_id)"></span>
+                    <span class="t-dim ml-1" x-text="formatTime(dev.fault_time)"></span>
+                  </div>
+                  <button type="button" class="btn-ghost text-xs py-1 px-2 shrink-0"
+                          @click="restoreDeletedEvent(dev.id)">恢复</button>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- 外地出口海缆中断情况（放在左栏最下方） -->
+      <div class="card p-4">
+        <div class="section-title mb-3">
+          外地出口海缆中断情况
+          <span class="ml-auto section-meta">参与主备双断统计</span>
+        </div>
+        <div class="flex flex-col gap-2">
+          <template x-for="ec in externalCables" :key="ec.id">
+            <div class="surface-muted p-2.5 rounded-lg text-xs flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-semibold text-sm" :class="ec.status === 'broken' ? 't-crit' : 't-secondary'"
+                        x-text="ec.label"></span>
+                  <span class="t-dim" x-text="ec.route_desc"></span>
+                  <span class="badge" :class="ec.status === 'broken' ? 'badge-broken' : 'badge-normal'"
+                        x-text="ec.status === 'broken' ? '中断' : '正常'"></span>
+                </div>
+                <div x-show="ec.status === 'broken' && ec.active_event" class="t-dim mt-1"
+                     x-text="ec.active_event ? ('中断于 ' + formatTime(ec.active_event.fault_time)) : ''"></div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" x-show="ec.status !== 'broken'"
+                        class="btn-ghost text-xs py-1 px-2.5"
+                        @click="openExternalAddModal(ec)">设为中断</button>
+                <template x-if="ec.status === 'broken' && ec.active_event">
+                  <div class="flex items-center gap-1">
+                    <button type="button" class="btn-ghost text-xs py-1 px-2.5"
+                            @click="openRepairModal(ec.active_event, true)">已修复</button>
+                    <button type="button" class="btn-danger text-xs py-1 px-1.5"
+                            @click="openVoidModal(ec.active_event, true)">删除</button>
+                  </div>
+                </template>
+              </div>
             </div>
           </template>
         </div>
@@ -675,6 +755,65 @@
           <path d="M4 10a7.31 7.31 0 0 0 10 10Z"/><path d="m9 15 3-3"/><path d="M17 13a6 6 0 0 0-6-6"/><path d="M21 13A10 10 0 0 0 11 3"/>
         </svg>
         <div class="t-dim">在左侧选择故障海缆和时间，点击「生成通报」</div>
+      </div>
+
+      <!-- 当前故障概要栏 -->
+      <div class="card p-4" x-show="result" x-cloak>
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-bold text-base" x-text="result ? (result.cable.cable + ' 海缆 ' + result.cable.segment + ' 段（' + result.cable.route_desc + '）') : ''"></span>
+              <span class="badge"
+                    :class="result && result.workflow && result.workflow.resolved ? 'badge-normal' : 'badge-broken'"
+                    x-text="result && result.workflow && result.workflow.resolved ? '已修复' : '中断'"></span>
+            </div>
+            <div class="text-xs t-dim mt-1">
+              中断时间：<span class="t-secondary font-medium" x-text="result ? formatDateTime(result.fault_time) : ''"></span>
+              <span x-show="result && result.workflow && result.workflow.resolved" class="ml-3">
+                修复时间：<span class="t-ok font-medium" x-text="result && result.workflow ? formatDateTime(result.workflow.resolved_at) : ''"></span>
+              </span>
+              <span x-show="result && result.broken_before_labels && result.broken_before_labels.length > 0" class="ml-3">
+                同时中断海缆：<span class="t-secondary" x-text="result ? result.broken_before_labels.join('、') : ''"></span>
+              </span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <button type="button"
+                    x-show="result && result.workflow && !result.workflow.resolved"
+                    class="btn-success"
+                    @click="openRepairModal(currentEventObj(), false)">
+              海缆已修复
+            </button>
+            <button type="button"
+                    x-show="result && result.workflow && result.workflow.resolved && result.workflow.repaired_at"
+                    class="btn-ghost text-xs"
+                    @click="openReopenModal(currentEventObj())">
+              恢复为中断
+            </button>
+            <button type="button" class="btn-ghost text-xs"
+                    @click="openEditMetaModal(currentEventObj(), false)">
+              修改时间
+            </button>
+            <button type="button" class="btn-danger text-xs"
+                    @click="openVoidModal(currentEventObj(), false)">
+              删除
+            </button>
+          </div>
+        </div>
+
+        <!-- 仅当系统后来上传了新槽路表时，安静提示可按最新表重算 -->
+        <template x-if="result && result.snapshot_info && result.snapshot_info.datasource_changed">
+          <div class="surface-muted px-3 py-2 rounded mt-3 text-xs flex items-center justify-between gap-2 flex-wrap">
+            <span class="t-muted">
+              当前显示的是故障录入时的统计结果（槽路表：<span x-text="result.snapshot_info.snapshot_datasource ? result.snapshot_info.snapshot_datasource.filename : ''"></span>）。
+            </span>
+            <button type="button" class="btn-ghost text-xs py-1 px-2.5"
+                    @click="recalculateSnapshot()">
+              按最新槽路表重算
+            </button>
+          </div>
+        </template>
       </div>
 
       <!-- 故障处理进度 -->
@@ -846,6 +985,23 @@
       <div class="card p-4" x-show="result" x-cloak>
         <div class="section-title mb-3">业务影响统计</div>
 
+        <!-- 待核实青岛路由提示（仅在命中模糊路由电路时精简提示） -->
+        <template x-if="result && result.ambiguous_qingdao_alerts && result.ambiguous_qingdao_alerts.length > 0">
+          <div class="warn-banner p-3 mb-4 text-xs">
+            <div class="font-semibold text-amber-strong mb-1"
+                 x-text="'请人工核实以下 ' + result.ambiguous_qingdao_alerts.length + ' 条电路是否双断（槽路表中青岛路由尚未区分 S1N / S2）：'"></div>
+            <div class="flex flex-col gap-0.5">
+              <template x-for="(al, ali) in result.ambiguous_qingdao_alerts" :key="'aq'+ali">
+                <div class="t-secondary">
+                  <span class="t-id" x-text="al.circuit_id"></span>
+                  <span class="ml-1.5" x-text="(al.customer || '') + ' ' + al.bandwidth"></span>
+                  <span class="t-dim ml-1.5" x-text="'（' + (al.routes || []).join(' / ') + '）'"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
         <!-- 汇总数字 -->
         <div class="grid grid-cols-2 gap-3 mb-4" x-show="result">
           <div class="surface-muted p-3 rounded-lg">
@@ -885,7 +1041,7 @@
                 <th class="text-left t-dim py-2 pr-2 font-medium">A端</th>
                 <th class="text-left t-dim py-2 pr-2 font-medium">Z端</th>
                 <th class="text-left t-dim py-2 pr-3 font-medium">带宽</th>
-                <th class="text-left t-dim py-2 font-medium">第一路由</th>
+                <th class="text-left t-dim py-2 font-medium">路由</th>
               </tr>
             </thead>
             <tbody>
@@ -904,10 +1060,7 @@
                   <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_b"></td>
                   <td class="py-2 pr-3 font-semibold t-warn whitespace-nowrap" x-text="c.bandwidth"></td>
                   <td class="py-2 t-dim">
-                    <div x-text="c.route1_display || c.route1"></div>
-                    <div x-show="c.is_temp_rerouted && (!c.route1_display || c.route1_display === c.route1) && c.temp_reroute"
-                         class="t-info mt-0.5"
-                         x-text="c.temp_reroute ? ('备：' + c.temp_reroute.new_route + '（原：' + c.temp_reroute.orig_route + '）') : ''"></div>
+                    <div x-text="formatCircuitRoutes(c)"></div>
                   </td>
                 </tr>
               </template>
@@ -1220,6 +1373,180 @@
 
     </div>
   </div><!-- end grid -->
+
+  <!-- ═══════════════ 简洁确认弹窗 ═══════════════ -->
+
+  <!-- 1. 出报前确认同时中断的海缆 -->
+  <div x-show="precheckModal.open" x-cloak class="modal-backdrop" @click.self="precheckModal.open = false">
+    <div class="modal-box" style="max-width:480px">
+      <div class="font-bold text-base mb-1">确认当前中断海缆</div>
+      <div class="text-xs t-muted mb-3">
+        本次录入：<strong class="t-crit" x-text="precheckModal.cable_label"></strong>
+        （<span x-text="formatDateTime(precheckModal.fault_time)"></span>）
+      </div>
+
+      <div x-show="precheckModal.is_historical_warning" class="warn-banner p-2.5 mb-3 text-xs">
+        所选时间早于 7 天前。如为演练或历史查询，建议使用 <a href="/drill" class="font-semibold underline" style="color:var(--accent)">模拟演练</a>。
+      </div>
+
+      <div x-show="precheckModal.datasource && precheckModal.datasource.age_days > 7" class="warn-banner p-2.5 mb-3 text-xs">
+        当前槽路表已 <span x-text="precheckModal.datasource ? precheckModal.datasource.age_days : ''"></span> 天未更新，发报前建议先上传最新槽路表。
+      </div>
+
+      <div class="surface-muted p-3 rounded mb-4 text-xs" x-show="precheckModal.active_concurrent.length > 0">
+        <div class="font-semibold t-secondary mb-2">
+          以下未修复海缆将一并计入主备双断统计（如已修复请先点右侧按钮）：
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <template x-for="ac in precheckModal.active_concurrent" :key="'pc_' + ac.cable_id + '_' + ac.event_id">
+            <div class="p-2 rounded border flex items-center justify-between gap-2"
+                 style="background:var(--card);border-color:var(--border)">
+              <div>
+                <span class="font-semibold t-secondary"
+                      x-text="ac.is_external ? (ac.cable_label + '（青岛）') : ac.cable_label"></span>
+                <span class="t-dim ml-1.5" x-text="formatTime(ac.fault_time) + ' 起'"></span>
+              </div>
+              <button type="button" class="btn-ghost text-xs py-0.5 px-2 shrink-0"
+                      @click="quickRepairFromPrecheck(ac)">
+                已修复
+              </button>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-ghost" @click="precheckModal.open = false">取消</button>
+        <button type="button" class="btn-primary" :disabled="loading" @click="confirmAndCreateFault()">
+          确认生成通报
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 同海缆已有未修复记录提示 -->
+  <div x-show="conflictModal.open" x-cloak class="modal-backdrop" @click.self="conflictModal.open = false">
+    <div class="modal-box" style="max-width:460px">
+      <div class="font-bold text-base mb-1" x-text="conflictModal.cable_label + ' 当前已有未修复记录'"></div>
+      <div class="text-xs t-muted mb-3">
+        原记录中断时间：<span class="t-secondary font-medium" x-text="formatDateTime(conflictModal.existing_fault_time)"></span>
+      </div>
+      <div class="flex flex-col gap-2.5 mb-4">
+        <button type="button" class="btn-primary" @click="openExistingFromConflict()">
+          查看原故障记录
+        </button>
+        <div class="surface-muted p-3 rounded text-xs">
+          <div class="font-medium t-secondary mb-2">若原故障已修复、本次为新故障，请先填写原故障修复时间：</div>
+          <div class="flex items-center gap-2">
+            <input type="datetime-local" x-model="conflictModal.prior_repaired_at" class="input input-uniform flex-1">
+            <button type="button" class="btn-success shrink-0" @click="archivePriorAndProceed()">
+              保存并录入新故障
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end">
+        <button type="button" class="btn-ghost" @click="conflictModal.open = false">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 海缆已修复弹窗 -->
+  <div x-show="repairModal.open" x-cloak class="modal-backdrop" @click.self="repairModal.open = false">
+    <div class="modal-box" style="max-width:420px">
+      <div class="font-bold text-base mb-3" x-text="repairModal.cable_label + ' 已修复'"></div>
+      <div class="flex flex-col gap-3 mb-4 text-xs">
+        <div>
+          <label class="t-dim mb-1 block">修复时间 *</label>
+          <input type="datetime-local" x-model="repairModal.repaired_at" class="input input-uniform w-full">
+        </div>
+        <div>
+          <label class="t-dim mb-1 block">备注（选填）</label>
+          <input type="text" x-model="repairModal.repair_note" class="input input-uniform w-full">
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-ghost" @click="repairModal.open = false">取消</button>
+        <button type="button" class="btn-success" @click="submitRepairModal()">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 外地出口海缆设为中断弹窗 -->
+  <div x-show="extAddModal.open" x-cloak class="modal-backdrop" @click.self="extAddModal.open = false">
+    <div class="modal-box" style="max-width:420px">
+      <div class="font-bold text-base mb-3" x-text="'记录中断：' + extAddModal.cable_label"></div>
+      <div class="flex flex-col gap-3 mb-4 text-xs">
+        <div>
+          <label class="t-dim mb-1 block">中断时间 *</label>
+          <div class="flex gap-2">
+            <input type="datetime-local" x-model="extAddModal.fault_time" class="input input-uniform flex-1">
+            <button type="button" class="btn-ghost" @click="extAddModal.fault_time = nowLocalInputValue()">此刻</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-ghost" @click="extAddModal.open = false">取消</button>
+        <button type="button" class="btn-primary" @click="submitExternalAdd()">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 修改中断时间弹窗 -->
+  <div x-show="editMetaModal.open" x-cloak class="modal-backdrop" @click.self="editMetaModal.open = false">
+    <div class="modal-box" style="max-width:420px">
+      <div class="font-bold text-base mb-3" x-text="'修改中断时间：' + editMetaModal.cable_label"></div>
+      <div class="flex flex-col gap-3 mb-4 text-xs">
+        <div>
+          <label class="t-dim mb-1 block">中断时间 *</label>
+          <input type="datetime-local" x-model="editMetaModal.fault_time" class="input input-uniform w-full">
+        </div>
+        <div>
+          <label class="t-dim mb-1 block">修改说明 *</label>
+          <input type="text" x-model="editMetaModal.reason" class="input input-uniform w-full"
+                 placeholder="如：核对准确中断时间">
+        </div>
+        <label x-show="!editMetaModal.is_external" class="inline-flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" x-model="editMetaModal.recalculate_snapshot">
+          <span>同时重新计算业务影响</span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-ghost" @click="editMetaModal.open = false">取消</button>
+        <button type="button" class="btn-primary" @click="submitEditMeta()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. 删除 / 恢复为中断确认弹窗 -->
+  <div x-show="lockModal.open" x-cloak class="modal-backdrop" @click.self="lockModal.open = false">
+    <div class="modal-box" style="max-width:420px">
+      <div class="font-bold text-base mb-1"
+           x-text="lockModal.mode === 'reopen' ? ('恢复为中断：' + lockModal.cable_label) : ('删除故障记录：' + lockModal.cable_label)"></div>
+      <div class="text-xs t-dim mb-3" x-show="lockModal.mode === 'void'">
+        如海缆已修复，请使用「海缆已修复」按钮保留记录；仅在录错时删除。
+      </div>
+      <div class="flex flex-col gap-3 mb-4 text-xs">
+        <div>
+          <label class="t-dim mb-1 block">输入「<strong class="t-crit" x-text="lockModal.cable_label"></strong>」确认 *</label>
+          <input type="text" x-model="lockModal.confirm_cable" class="input input-uniform w-full"
+                 :placeholder="lockModal.cable_label">
+        </div>
+        <div>
+          <label class="t-dim mb-1 block">原因 *</label>
+          <input type="text" x-model="lockModal.reason" class="input input-uniform w-full"
+                 placeholder="如：误录">
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-ghost" @click="lockModal.open = false">取消</button>
+        <button type="button" class="btn-primary" style="background:var(--red)" @click="submitLockModal()">
+          确认
+        </button>
+      </div>
+    </div>
+  </div>
+
 </div><!-- end main -->
 
 
@@ -1228,6 +1555,10 @@ function app() {
   return {
     // 状态
     cables: [],
+    externalCables: [],
+    externalEvents: [],
+    deletedEvents: [],
+    activeConcurrent: [],
     events: [],
     result: null,
     loading: false,
@@ -1239,14 +1570,23 @@ function app() {
     workflowSaved: false,
     circuitTab: 'iepl',
     tooltip: { visible: false, x: 0, y: 0, name: '', route: '', direction: '', status: 'normal', fault_time: '' },
-    form: { cable_id: '', fault_time: '' },
-    // 数据源
+    form: { cable_id: '', fault_time: '', source_note: '' },
+    // 数据源与折叠开关
     dataSource: null,
     showTempWarnings: false,
+    showQingdaoWarnings: false,
+    showDeletedEvents: false,
     showTempNotes: false,
     uploading: false,
     uploadMsg: '',
     uploadOk: false,
+    // 弹窗状态
+    precheckModal: { open: false, cable_id: '', cable_label: '', fault_time: '', active_concurrent: [], is_historical_warning: false, datasource: null },
+    conflictModal: { open: false, cable_id: '', cable_label: '', existing_id: '', existing_fault_time: '', prior_repaired_at: '' },
+    repairModal: { open: false, event_id: '', cable_label: '', is_external: false, repaired_at: '', repair_note: '', from_precheck: false },
+    extAddModal: { open: false, cable_id: '', cable_label: '', fault_time: '', source_note: '' },
+    editMetaModal: { open: false, event_id: '', cable_label: '', is_external: false, fault_time: '', source_note: '', reason: '', recalculate_snapshot: false },
+    lockModal: { open: false, mode: 'void', event_id: '', cable_label: '', is_external: false, confirm_cable: '', reason: '' },
     // 对比
     comparison: null,
     compareLoading: false,
@@ -1292,12 +1632,13 @@ function app() {
         } else {
           this.uploadOk = true;
           this.dataSource = data.datasource;
-          this.uploadMsg = '上传成功，分析已切换到新槽路表：' + data.datasource.filename;
-          // 新数据源生效，清空旧结果与对比
-          this.result = null;
+          this.uploadMsg = '已切换槽路表：' + data.datasource.filename;
           this.comparison = null;
           this.showTempNotes = false;
           this.showTempWarnings = false;
+          if (this.result && this.result.event_id) {
+            await this.loadFaultReport(this.result.event_id);
+          }
         }
       } catch (e) {
         this.uploadOk = false;
@@ -1324,64 +1665,356 @@ function app() {
       }
     },
 
-    async loadState() {
-      const res  = await fetch('/api/state');
-      const data = await res.json();
-      this.events = data.events || [];
-      // 加载海缆列表
-      const res2  = await fetch('/api/cables');
-      this.cables = await res2.json();
+    applyStatePayload(data) {
+      if (!data) return;
+      if (Array.isArray(data.events)) this.events = data.events;
+      if (Array.isArray(data.external_cables)) this.externalCables = data.external_cables;
+      if (Array.isArray(data.external_events)) this.externalEvents = data.external_events;
+      if (Array.isArray(data.deleted_events)) this.deletedEvents = data.deleted_events;
+      if (Array.isArray(data.active_concurrent)) this.activeConcurrent = data.active_concurrent;
+      if (Array.isArray(data.cables) && this.cables.length) {
+        this.cables = this.cables.map(c => {
+          const hit = data.cables.find(s => s.id === c.id);
+          return hit ? { ...c, status: hit.status } : c;
+        });
+      }
       this.syncSvg();
     },
 
-    // ── 故障录入 ────────────────────────────────────────────────────
-    async submitFault() {
+    async loadState() {
+      const [res, res2] = await Promise.all([fetch('/api/state'), fetch('/api/cables')]);
+      const data = await res.json();
+      this.cables = await res2.json();
+      this.applyStatePayload(data);
+    },
+
+    // ── 正式故障录入（先预检冲突与并发，再锁定快照录入）──────────────
+    async startSubmitFault() {
       if (!this.form.cable_id || !this.form.fault_time) return;
       this.loading = true;
       try {
-        const res = await fetch('/api/fault', {
+        const res = await fetch('/api/fault/precheck', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ cable_id: this.form.cable_id, fault_time: this.form.fault_time }),
         });
-        const data = await res.json();
-        if (data.error) { alert(data.error); return; }
-        this.result = data;
-        this.showTempNotes = false;
-        this.syncWorkflowSelection();
-        this.comparison = null;
-        this.events  = data.events || [];
-        this.cables  = data.cables.map(s => {
-          const info = this.cables.find(c => c.id === s.id) || {};
-          return { ...info, ...s };
-        });
-        // 重新拉一次完整 cables 信息（含 label 等）
-        const cablesRes = await fetch('/api/cables');
-        this.cables = await cablesRes.json();
-        this.syncSvg();
+        const pre = await res.json();
+        if (!res.ok || pre.error) { alert(pre.error || '预检失败'); return; }
+
+        if (pre.conflict_event) {
+          this.conflictModal = {
+            open: true,
+            cable_id: pre.cable_id,
+            cable_label: pre.cable_label,
+            existing_id: pre.conflict_event.id,
+            existing_fault_time: pre.conflict_event.fault_time,
+            prior_repaired_at: this.nowLocalInputValue(),
+          };
+          return;
+        }
+
+        const needsModal = (pre.active_concurrent && pre.active_concurrent.length > 0)
+          || pre.is_historical_warning
+          || (pre.datasource && pre.datasource.is_uploaded && pre.datasource.age_days > 7);
+
+        if (needsModal) {
+          this.precheckModal = {
+            open: true,
+            cable_id: pre.cable_id,
+            cable_label: pre.cable_label,
+            fault_time: pre.fault_time,
+            active_concurrent: pre.active_concurrent || [],
+            is_historical_warning: Boolean(pre.is_historical_warning),
+            datasource: pre.datasource,
+          };
+        } else {
+          await this.executeCreateFault(false);
+        }
       } finally {
         this.loading = false;
       }
     },
 
-    // ── 删除故障记录 ─────────────────────────────────────────────────
-    async removeFault(eventId) {
-      if (!confirm('确认删除这条故障记录吗？相关流程进度也会一并删除。')) return;
-      const res  = await fetch(`/api/fault/${eventId}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.error) { alert(data.error); return; }
-      this.events = data.events || [];
-      // 更新 cables 状态
-      const cablesRes = await fetch('/api/cables');
-      this.cables = await cablesRes.json();
-      this.syncSvg();
-      // 如果当前查看的记录已被删除，清空结果
-      if (this.result) {
-        const stillExists = this.events.find(e =>
-          e.cable_id === this.result.cable_id && e.fault_time === this.result.fault_time
-        );
-        if (!stillExists) this.result = null;
+    async confirmAndCreateFault() {
+      this.precheckModal.open = false;
+      await this.executeCreateFault(true);
+    },
+
+    async executeCreateFault(concurrentConfirmed) {
+      this.loading = true;
+      try {
+        const res = await fetch('/api/fault', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cable_id: this.form.cable_id,
+            fault_time: this.form.fault_time,
+            source_note: this.form.source_note,
+            concurrent_confirmed: Boolean(concurrentConfirmed),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          alert(data.error || '录入失败');
+          return;
+        }
+        this.result = data;
+        this.form.source_note = '';
+        this.showTempNotes = false;
+        this.syncWorkflowSelection();
+        this.comparison = null;
+        this.applyStatePayload(data);
+      } finally {
+        this.loading = false;
       }
+    },
+
+    async openExistingFromConflict() {
+      const id = this.conflictModal.existing_id;
+      this.conflictModal.open = false;
+      if (id) await this.loadFaultReport(id);
+    },
+
+    async archivePriorAndProceed() {
+      const id = this.conflictModal.existing_id;
+      const rep = this.conflictModal.prior_repaired_at;
+      if (!id || !rep) { alert('请填写原故障的修复时间'); return; }
+      const res = await fetch(`/api/fault/${id}/repair`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repaired_at: rep, repair_note: '录入新故障前归档原在途故障' }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { alert(data.error || '归档失败'); return; }
+      this.applyStatePayload(data);
+      this.conflictModal.open = false;
+      await this.startSubmitFault();
+    },
+
+    // ── 海缆已修复 / 撤销已修复 / 时间更正 / 业务锁作废 / 恢复 ────────
+    currentEventObj() {
+      if (!this.result || !this.result.event_id) return null;
+      return this.events.find(e => e.id === this.result.event_id) || {
+        id: this.result.event_id,
+        cable_id: this.result.cable_id,
+        fault_time: this.result.fault_time,
+        source_note: this.result.event_meta ? this.result.event_meta.source_note : '',
+      };
+    },
+
+    openRepairModal(ev, isExternal, fromPrecheck = false) {
+      if (!ev) return;
+      this.repairModal = {
+        open: true,
+        event_id: ev.id || ev.event_id,
+        cable_label: this.anyCableLabel(ev.cable_id),
+        is_external: Boolean(isExternal),
+        repaired_at: this.nowLocalInputValue(),
+        repair_note: '',
+        from_precheck: Boolean(fromPrecheck),
+      };
+    },
+
+    quickRepairFromPrecheck(ac) {
+      this.openRepairModal(
+        { id: ac.event_id, cable_id: ac.cable_id },
+        ac.is_external,
+        true
+      );
+    },
+
+    async submitRepairModal() {
+      const m = this.repairModal;
+      if (!m.event_id || !m.repaired_at) { alert('请填写实际修复时间'); return; }
+      const url = m.is_external
+        ? `/api/external-fault/${m.event_id}/repair`
+        : `/api/fault/${m.event_id}/repair`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repaired_at: m.repaired_at, repair_note: m.repair_note }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { alert(data.error || '操作失败'); return; }
+      this.repairModal.open = false;
+      this.applyStatePayload(data);
+      if (!m.is_external && this.result && this.result.event_id === m.event_id) {
+        this.result = data;
+        this.syncWorkflowSelection();
+      }
+      if (m.from_precheck && this.precheckModal.open) {
+        await this.startSubmitFault();
+      }
+    },
+
+    openReopenModal(ev) {
+      if (!ev) return;
+      this.lockModal = {
+        open: true,
+        mode: 'reopen',
+        event_id: ev.id,
+        cable_label: this.anyCableLabel(ev.cable_id),
+        is_external: false,
+        confirm_cable: '',
+        reason: '',
+      };
+    },
+
+    openVoidModal(ev, isExternal) {
+      if (!ev) return;
+      this.lockModal = {
+        open: true,
+        mode: 'void',
+        event_id: ev.id,
+        cable_label: this.anyCableLabel(ev.cable_id),
+        is_external: Boolean(isExternal),
+        confirm_cable: '',
+        reason: '',
+      };
+    },
+
+    async submitLockModal() {
+      const m = this.lockModal;
+      if (!m.confirm_cable || !m.reason) {
+        alert('请完整输入海缆名称确认并填写操作原因');
+        return;
+      }
+      let url = '';
+      if (m.mode === 'reopen') {
+        url = `/api/fault/${m.event_id}/reopen`;
+      } else if (m.is_external) {
+        url = `/api/external-fault/${m.event_id}/void`;
+      } else {
+        url = `/api/fault/${m.event_id}/void`;
+      }
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm_cable: m.confirm_cable, reason: m.reason }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { alert(data.error || '核验未通过'); return; }
+      this.lockModal.open = false;
+      this.applyStatePayload(data);
+      if (m.mode === 'reopen') {
+        this.result = data;
+        this.syncWorkflowSelection();
+      } else if (!m.is_external && this.result && this.result.event_id === m.event_id) {
+        this.result = null;
+      }
+    },
+
+    async restoreDeletedEvent(eventId) {
+      const res = await fetch(`/api/deleted-fault/${eventId}/restore`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || data.error) { alert(data.error || '恢复失败'); return; }
+      this.applyStatePayload(data);
+    },
+
+    openEditMetaModal(ev, isExternal) {
+      if (!ev) return;
+      const ft = String(ev.fault_time || '').slice(0, 16).replace(' ', 'T');
+      this.editMetaModal = {
+        open: true,
+        event_id: ev.id,
+        cable_label: this.anyCableLabel(ev.cable_id),
+        is_external: Boolean(isExternal),
+        fault_time: ft,
+        source_note: ev.source_note || '',
+        reason: '',
+        recalculate_snapshot: false,
+      };
+    },
+
+    async submitEditMeta() {
+      const m = this.editMetaModal;
+      if (!m.fault_time) { alert('请填写故障时间'); return; }
+      const url = m.is_external
+        ? `/api/external-fault/${m.event_id}/meta`
+        : `/api/fault/${m.event_id}/meta`;
+      const res = await fetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fault_time: m.fault_time,
+          source_note: m.source_note,
+          reason: m.reason,
+          recalculate_snapshot: m.recalculate_snapshot,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { alert(data.error || '更正失败'); return; }
+      this.editMetaModal.open = false;
+      this.applyStatePayload(data);
+      if (!m.is_external && this.result && this.result.event_id === m.event_id) {
+        this.result = data;
+        this.syncWorkflowSelection();
+      }
+    },
+
+    async recalculateSnapshot() {
+      if (!this.result || !this.result.event_id) return;
+      if (!confirm('确认按当前最新槽路表重新计算本次业务影响吗？')) return;
+      this.loading = true;
+      try {
+        const res = await fetch(`/api/fault/${this.result.event_id}/recalculate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: '按最新槽路表重算' }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) { alert(data.error || '重算失败'); return; }
+        this.result = data;
+        this.applyStatePayload(data);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    // ── 青岛外地出口登记与 12 月基线一键校准 ─────────────────────────
+    openExternalAddModal(ec) {
+      this.extAddModal = {
+        open: true,
+        cable_id: ec.id,
+        cable_label: ec.label,
+        fault_time: this.nowLocalInputValue(),
+        source_note: '',
+      };
+    },
+
+    async submitExternalAdd() {
+      const m = this.extAddModal;
+      if (!m.cable_id || !m.fault_time) return;
+      const res = await fetch('/api/external-fault', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cable_id: m.cable_id,
+          fault_time: m.fault_time,
+          source_note: m.source_note,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { alert(data.error || '登记失败'); return; }
+      this.extAddModal.open = false;
+      this.applyStatePayload(data);
+    },
+
+    async calibrateBaseline() {
+      const msg = '确认将当前在途中断校准为核实的 5 段基线吗？\n\n'
+        + '· 上海在途：APCN2 S3（08-26 14:37）、TPE S4（09-22 15:45）、NCP S3（11-09 21:31）\n'
+        + '· 青岛出口：TPE S1N（10-30 19:24）、TPE S2（11-05 12:47）\n\n'
+        + '执行前系统会自动备份原 fault_state.json，已有记录的旧时间会写入审计历史。';
+      if (!confirm(msg)) return;
+      const res = await fetch('/api/admin/calibrate-202612', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recalculate_snapshots: false }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) { alert(data.error || '校准失败'); return; }
+      this.applyStatePayload(data);
+      alert('已完成 5 段在途基线校准' + (data.backup_file ? ('（已自动备份：' + data.backup_file + '）') : ''));
     },
 
     // ── 加载指定故障的通报 ──────────────────────────────────────────────
@@ -1401,6 +2034,7 @@ function app() {
         if (data.error) { alert(data.error); return; }
         data.event_id = eventId;  // 添加 event_id 用于高亮
         this.result = data;
+        this.applyStatePayload(data);
         this.showTempNotes = false;
         this.syncWorkflowSelection();
         this.comparison = null;
@@ -1688,10 +2322,55 @@ function app() {
       return c ? `${c.cable} ${c.segment}` : id;
     },
 
+    anyCableLabel(id) {
+      const c = this.cables.find(x => x.id === id);
+      if (c) return `${c.cable} ${c.segment}`;
+      const ec = this.externalCables.find(x => x.id === id);
+      return ec ? ec.label : id;
+    },
+
     eventIsResolved(event) {
+      if (event && event.repaired_at && String(event.repaired_at).trim() !== '') return true;
       const tasks = event && event.workflow && event.workflow.tasks
         ? event.workflow.tasks.final_report : null;
       return !!tasks && Object.values(tasks).every(task => task.completed);
+    },
+
+    eventStatusText(event) {
+      if (event && event.repaired_at && String(event.repaired_at).trim() !== '') return '已修复';
+      const tasks = event && event.workflow && event.workflow.tasks
+        ? event.workflow.tasks.final_report : null;
+      if (tasks && Object.values(tasks).every(task => task.completed)) return '已终报';
+      return '中断';
+    },
+
+    freshnessBadgeClass(ds) {
+      if (!ds) return 'badge-backup';
+      if (ds.freshness_level === 'fresh') return 'badge-normal';
+      if (ds.freshness_level === 'stale_danger') return 'badge-broken';
+      return 'badge-primary';
+    },
+
+    freshnessLabel(ds) {
+      if (!ds) return '';
+      if (!ds.is_uploaded) return '未上传（项目自带默认表）';
+      const uploaded = (ds.uploaded_at || '').replace('T', ' ').slice(0, 16);
+      const days = ds.age_days;
+      if (days === null || days === undefined) return '导入于 ' + uploaded;
+      if (days === 0) return '今日刚更新（' + uploaded + '）';
+      if (ds.freshness_level === 'stale_danger') return '已超 ' + days + ' 天未更新（' + uploaded + '）';
+      if (ds.freshness_level === 'stale_warn') return '距今 ' + days + ' 天，建议更新（' + uploaded + '）';
+      return '距今 ' + days + ' 天（' + uploaded + '）';
+    },
+
+    formatCircuitRoutes(c) {
+      const legs = [
+        c.route1_display || c.route1,
+        c.route2_display || c.route2,
+        c.route3_display || c.route3,
+        c.route4_display || c.route4,
+      ].filter(x => x && String(x).trim() !== '');
+      return legs.join(' / ') || '—';
     },
 
     formatTime(t) {

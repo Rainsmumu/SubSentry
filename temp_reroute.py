@@ -1,12 +1,13 @@
 """
-temp_reroute.py — 临时路由倒接解析与路由腿智能替换（方案 A）
+temp_reroute.py — 临时路由倒接解析、日期区间过滤与路由腿智能替换（方案 A）
 
-读取槽路表中的「临时路由倒接」工作表（兼容新增「通道名称」列前后的新旧表头），
-将当前生效的临时导通记录按「原路由 -> 导通后路由」替换金桥机房电路主表的对应路由腿，
-同时保留未变动的其他备用保护路由，并收集：
+读取槽路表中的「临时路由倒接」工作表（兼容「电路名称 / 业务电路名称」及有/无「通道名称」列的多种表头），
+按故障时间（生效时间 <= 故障日期 < 倒回时间）过滤出当时生效的临时导通记录，
+将金桥机房电路主表的对应路由腿按「原路由 -> 导通后路由」替换，保留未变动的其他备用保护路由，并收集：
   1. 已生效的临时导通统计
   2. 外局/非主表临时借道上海出口海缆的提示记录（边界 ①）
   3. 因原路由不一致、上海海缆未写明标准段落、电路已关闭等未生效的自检告警（机制 3）
+  4. 倒接时间缺失、格式无法解析或与故障同日的待核对记录（R8）
 """
 
 from __future__ import annotations
@@ -24,6 +25,11 @@ _SHANGHAI_CABLE_FAMILIES = ("TPE", "APCN2", "APG", "NCP")
 _SHANGHAI_HINTS = ("崇明", "南汇", "上海")
 _SWITCH_BACK_EMPTY_MARKERS = {"", "/", "-", "—", "无", "未倒回", "NONE"}
 _IGNORE_LINE_MARKERS = ("当前业务在用路由", "本地电路编号", "本地电路编码", "电路编码", "电路编号", "BEARER")
+
+_STANDARD_DATE_RE = re.compile(
+    r"^\s*(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?"
+    r"(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?\s*$"
+)
 
 
 def strip_temp_marker(text: str) -> str:
@@ -47,7 +53,7 @@ def strip_r_suffix(circuit_id: str) -> str:
 def is_ambiguous_shanghai_route(route_str: str) -> bool:
     """
     检查路由字符串中是否包含未写明标准段落的上海出口海缆写法
-    （如「TPE崇明」「APCN2 崇明」「APG南汇」「TPE崇明 S1S」「APCN2」等）。
+    （如「TPE崇明」「APCN2 崇明」「APG南汇」「APCN2」等）。
     """
     if not route_str or not str(route_str).strip():
         return False
@@ -60,7 +66,9 @@ def is_ambiguous_shanghai_route(route_str: str) -> bool:
             seg = segment_part.strip()
             if not seg:
                 continue
-            if match_route_to_cable_ids(seg):
+            if match_route_to_cable_ids(seg, include_external=False):
+                continue
+            if match_route_to_cable_ids(seg, include_external=True):
                 continue
             norm = _normalize_route(seg)
             if norm in _SHANGHAI_CABLE_FAMILIES:
@@ -100,6 +108,35 @@ def _format_cell_date(val: Any) -> str:
     return str(val).strip()
 
 
+def parse_flexible_date(val: Any) -> tuple[date | None, str, bool]:
+    """
+    解析单元格日期，返回 (parsed_date, display_text, is_unparseable)。
+    空值或无倒回占位符返回 (None, "", False)；
+    非标准格式（如 '2026/11、10'）返回 (None, raw_text, True)。
+    """
+    if val is None:
+        return None, "", False
+    if isinstance(val, datetime):
+        d = val.date()
+        return d, d.isoformat(), False
+    if isinstance(val, date):
+        return val, val.isoformat(), False
+
+    raw = str(val).strip()
+    if raw.upper() in _SWITCH_BACK_EMPTY_MARKERS:
+        return None, "", False
+
+    m = _STANDARD_DATE_RE.match(raw)
+    if m:
+        try:
+            d = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            return d, d.isoformat(), False
+        except ValueError:
+            return None, raw, True
+
+    return None, raw, True
+
+
 def _has_switched_back(val: Any) -> bool:
     text = _format_cell_date(val)
     return text.upper() not in _SWITCH_BACK_EMPTY_MARKERS
@@ -108,8 +145,9 @@ def _has_switched_back(val: Any) -> bool:
 def _detect_columns(row1: tuple, row2: tuple) -> dict[str, int | None]:
     """
     根据前两行表头自动识别列索引，同时兼容：
-      - 旧表头：客户名称 | 电路名称 | 速率 | 原路由(海缆通道/详细路由) | 导通后路由(海缆通道/详细路由) | ...
-      - 新表头：客户名称 | 通道名称 | 电路名称 | 速率 | 原路由(...) | 导通后路由(...) | ...
+      - 旧表头：客户名称 | 电路名称 | 速率 | 原路由(...) | 导通后路由(...) | ...
+      - 过渡表头：客户名称 | 通道名称 | 电路名称 | 速率 | ...
+      - 12-08 新表头：通道名称 | 业务电路名称 | 客户名称 | 速率 | ...
     """
     cols: dict[str, int | None] = {
         "customer": None,
@@ -134,7 +172,7 @@ def _detect_columns(row1: tuple, row2: tuple) -> dict[str, int | None]:
             cols["customer"] = idx
         elif h1 == "通道名称":
             cols["channel_name"] = idx
-        elif h1 == "电路名称":
+        elif h1 in ("电路名称", "业务电路名称") or "电路名称" in h1:
             cols["circuit_name"] = idx
         elif h1 == "速率":
             cols["bandwidth"] = idx
@@ -173,7 +211,7 @@ def _leg_matches_spec(main_leg: str, orig_spec: str) -> bool:
 
 
 def _extract_candidate_names(raw_circuit_cell: str, extract_fn) -> list[str]:
-    """从「电路名称」单元格拆出候选电路编号列表（支持多行及括号包裹）。"""
+    """从「电路名称/通道名称」单元格拆出候选电路编号列表（支持多行及括号包裹）。"""
     if not raw_circuit_cell:
         return []
     candidates = []
@@ -185,6 +223,8 @@ def _extract_candidate_names(raw_circuit_cell: str, extract_fn) -> list[str]:
         if any(marker in upper for marker in ("BEARER", "本地电路编号", "本地电路编码")):
             continue
         if line.startswith("电路编码") or line.startswith("电路编号"):
+            continue
+        if line in ("临时导通主用", "临时导通备用", "主用", "备用"):
             continue
         extracted = extract_fn(line)
         candidates.append(extracted or line)
@@ -199,22 +239,29 @@ def empty_temp_reroute_info() -> dict[str, Any]:
         "external_transit_count": 0,
         "warning_count": 0,
         "warnings": [],
+        "date_warning_count": 0,
+        "date_warnings": [],
+        "date_review_notes": [],
+        "skipped_post_fault": [],
         "external_transits": [],
         "by_norm_cid": {},
     }
 
 
-def apply_temp_reroutes_from_workbook(
-    wb,
+def apply_temp_reroutes_from_rows(
+    sheet_present: bool,
+    header_rows: list[tuple],
+    data_rows: list[tuple[int, tuple]],
     open_circuits: list[dict],
     extract_fn,
     norm_fn,
     other_main_status_by_id: dict[str, tuple[str, str]] | None = None,
     closed_sheet_ids: set[str] | None = None,
+    as_of_date: date | None = None,
 ) -> dict[str, Any]:
     """
-    读取工作簿中的「临时路由倒接」表（若存在），就地更新 open_circuits 的有效路由腿，
-    并返回临时导通汇总、未生效告警及外局借道记录。
+    基于内存中的「临时路由倒接」表头与数据行，就地更新 open_circuits 的有效路由腿。
+    若传入 as_of_date（故障发生日期），则仅套用 倒接日期 <= as_of_date < 倒回日期 的记录。
     """
     for c in open_circuits:
         orig_legs = [
@@ -231,11 +278,9 @@ def apply_temp_reroutes_from_workbook(
         c["is_temp_rerouted"] = False
         c["temp_reroute"] = None
 
-    if TEMP_SHEET_NAME not in wb.sheetnames:
+    if not sheet_present:
         return empty_temp_reroute_info()
 
-    ws = wb[TEMP_SHEET_NAME]
-    header_rows = list(ws.iter_rows(min_row=1, max_row=2, max_col=30, values_only=True))
     if len(header_rows) < 2:
         return {**empty_temp_reroute_info(), "sheet_present": True}
 
@@ -276,19 +321,29 @@ def apply_temp_reroutes_from_workbook(
     closed_sheet_ids = closed_sheet_ids or set()
 
     warnings: list[dict] = []
+    date_warnings: list[dict] = []
+    date_review_notes: list[dict] = []
+    skipped_post_fault: list[dict] = []
     external_transits: list[dict] = []
     applied_row_indices: set[int] = set()
     applied_circuit_obj_ids: set[int] = set()
     by_norm_cid: dict[str, dict] = {}
 
-    for r_idx, row in enumerate(ws.iter_rows(min_row=3, max_col=30, values_only=True), start=3):
-        if not any(cell is not None and str(cell).strip() != "" for cell in row):
-            continue
+    def _lookup_hits(cands: list[str]) -> list[dict]:
+        found: list[dict] = []
+        seen: set[int] = set()
+        for cand in cands:
+            nk = norm_fn(cand)
+            nk_base = norm_fn(strip_r_suffix(cand))
+            hits = exact_map.get(nk) or base_map.get(nk_base) or []
+            for h in hits:
+                if id(h) not in seen:
+                    seen.add(id(h))
+                    found.append(h)
+        return found
 
-        back_raw = row[cols["switch_back_time"]] if (
-            cols["switch_back_time"] is not None and cols["switch_back_time"] < len(row)
-        ) else None
-        if _has_switched_back(back_raw):
+    for r_idx, row in data_rows:
+        if not any(cell is not None and str(cell).strip() != "" for cell in row):
             continue
 
         customer = _cell_str(row, cols["customer"])
@@ -298,26 +353,132 @@ def apply_temp_reroutes_from_workbook(
         orig_cable = _cell_str(row, cols["orig_cable"])
         orig_detail = _cell_str(row, cols["orig_detail"])
         new_cable = _cell_str(row, cols["new_cable"])
-        switch_time = _format_cell_date(
-            row[cols["switch_time"]]
-            if cols["switch_time"] is not None and cols["switch_time"] < len(row)
-            else None
-        )
         note = _cell_str(row, cols["note"])
         biz_type = _cell_str(row, cols["biz_type"])
 
         if not circuit_cell and not channel_name and not orig_cable and not new_cable:
             continue
 
-        candidates = _extract_candidate_names(circuit_cell, extract_fn)
-        display_label = " / ".join(candidates) or channel_name or f"第{r_idx}行"
+        sw_raw = (
+            row[cols["switch_time"]]
+            if cols["switch_time"] is not None and cols["switch_time"] < len(row)
+            else None
+        )
+        back_raw = (
+            row[cols["switch_back_time"]]
+            if cols["switch_back_time"] is not None and cols["switch_back_time"] < len(row)
+            else None
+        )
+        sw_date, sw_text, sw_unparseable = parse_flexible_date(sw_raw)
+        back_date, back_text, back_unparseable = parse_flexible_date(back_raw)
+        has_back = _has_switched_back(back_raw)
+        switch_time = sw_text or _format_cell_date(sw_raw)
+
+        circuit_candidates = _extract_candidate_names(circuit_cell, extract_fn)
+        channel_candidates = _extract_candidate_names(channel_name, extract_fn)
+        rough_label = (
+            " / ".join(circuit_candidates)
+            or " / ".join(channel_candidates)
+            or channel_name
+            or f"第{r_idx}行"
+        )
+
+        # ── 倒回时间与倒接时间区间过滤（R8）──────────────────────────────
+        date_uncertainty = ""
+        if as_of_date is None:
+            if has_back:
+                continue
+        else:
+            if back_date is not None:
+                if back_date < as_of_date:
+                    continue
+                if back_date == as_of_date:
+                    date_review_notes.append({
+                        "row": r_idx,
+                        "circuit_name": rough_label,
+                        "switch_time": switch_time,
+                        "switch_back_time": back_text,
+                        "reason": f"倒回日期（{back_text}）与故障同日，按已倒回未套用，请人工核实先后",
+                    })
+                    continue
+                # back_date > as_of_date：故障发生时尚未倒回，继续按当时临时路由生效！
+            elif has_back:
+                date_review_notes.append({
+                    "row": r_idx,
+                    "circuit_name": rough_label,
+                    "switch_time": switch_time,
+                    "switch_back_time": back_text,
+                    "reason": f"倒回时间「{back_text}」未填具体日期，按已倒回未套用，请人工核实",
+                })
+                continue
+
+            if sw_date is not None and sw_date > as_of_date:
+                skipped_post_fault.append({
+                    "row": r_idx,
+                    "circuit_name": rough_label,
+                    "switch_time": switch_time,
+                    "orig_route": orig_cable,
+                    "new_route": new_cable,
+                })
+                continue
+
+            if sw_date is not None and sw_date == as_of_date:
+                date_uncertainty = f"倒接日期（{sw_text}）与故障同日，请人工核实先后"
+            elif sw_date is None:
+                date_uncertainty = (
+                    f"倒接时间缺失或格式不规范（{switch_time or '未填写'}），"
+                    "已暂按生效套用，请人工核对"
+                )
+
+        # 兼容 12-08 表将 IP 单电路编号填在「通道名称」列而「业务电路名称」留空的情况
+        candidates = circuit_candidates
+        if not candidates and channel_candidates and _lookup_hits(channel_candidates):
+            candidates = channel_candidates
+
+        display_label = " / ".join(candidates) or " / ".join(channel_candidates) or channel_name or f"第{r_idx}行"
+        if channel_candidates and circuit_candidates and not _lookup_hits(circuit_candidates):
+            # 例如通道列写了外局电路编号、电路名称列写了客户名（如 NTT Global Network）
+            ch_str = " / ".join(channel_candidates)
+            cid_str = " / ".join(circuit_candidates)
+            if ch_str and cid_str and ch_str != cid_str:
+                display_label = f"{ch_str}（{cid_str}）"
+
+        orig_specs = _clean_route_lines(orig_cable)
+        new_specs = _clean_route_lines(new_cable)
+        orig_flat = " / ".join(orig_specs)
+        new_flat = " / ".join(new_specs)
 
         if not candidates:
+            # 检查是否为外局单通道借道上海（原路由非上海海缆，导通后为上海海缆）
+            orig_hits_sh = any(
+                match_route_to_cable_ids(s, include_external=False) for s in orig_specs
+            ) or is_ambiguous_shanghai_route(orig_cable)
+            matched_sh_cables_no_cand: list[str] = []
+            for spec in new_specs:
+                for cid in match_route_to_cable_ids(spec, include_external=False):
+                    if cid not in matched_sh_cables_no_cand:
+                        matched_sh_cables_no_cand.append(cid)
+
+            if matched_sh_cables_no_cand and not orig_hits_sh and orig_specs:
+                external_transits.append({
+                    "row": r_idx,
+                    "customer": customer,
+                    "channel_name": channel_name,
+                    "circuit_name": display_label,
+                    "bandwidth": bandwidth,
+                    "orig_route": orig_flat or ("不经过上海" if "不经过上海" in orig_detail else ""),
+                    "new_route": new_flat,
+                    "switch_time": switch_time,
+                    "note": note,
+                    "matched_cable_ids": matched_sh_cables_no_cand,
+                })
+                continue
+
             if channel_name:
                 warnings.append({
                     "row": r_idx,
                     "circuit_name": channel_name,
-                    "reason": "填写了通道名称，但未在「电路名称」列列出通道内涉及的业务电路",
+                    "reason": "填写了通道名称，但未在「业务电路名称」列列出通道内涉及的业务电路",
                 })
             continue
 
@@ -350,10 +511,11 @@ def apply_temp_reroutes_from_workbook(
                 elif nk in closed_sheet_ids or nk_base in closed_sheet_ids:
                     matched_closed_reason = "对应电路已在「关闭电路」表中销户，未生效"
 
-        orig_specs = _clean_route_lines(orig_cable)
-        new_specs = _clean_route_lines(new_cable)
-        orig_flat = " / ".join(orig_specs)
-        new_flat = " / ".join(new_specs)
+        # 若业务电路名称列填的是客户说明而非电路号，回退尝试通道名称列匹配主表开通电路
+        if not matched_circuits and not matched_voice_only and not matched_closed_reason and channel_candidates:
+            ch_hits = _lookup_hits(channel_candidates)
+            if ch_hits:
+                matched_circuits = ch_hits
 
         if matched_circuits:
             if not new_specs:
@@ -380,6 +542,7 @@ def apply_temp_reroutes_from_workbook(
                 })
                 continue
 
+            row_applied_any = False
             for c in matched_circuits:
                 base_legs = [x for x in c["orig_legs_all"] if x]
                 matched_leg_indices: list[int] = []
@@ -432,7 +595,6 @@ def apply_temp_reroutes_from_workbook(
                     first_target = matched_leg_indices[0]
                     matched_set = set(matched_leg_indices)
                     merged_orig = " / ".join(base_legs[i] for i in matched_leg_indices)
-                    joined_new = " + ".join(new_specs) if len(new_specs) == 1 else new_specs[0]
                     for idx, leg in enumerate(base_legs):
                         if idx == first_target:
                             for n_idx, nl in enumerate(new_specs):
@@ -467,17 +629,38 @@ def apply_temp_reroutes_from_workbook(
                     "orig_routes_full": list(base_legs),
                     "effective_routes_full": list(c["effective_routes"]),
                     "switch_time": switch_time,
+                    "date_uncertainty": date_uncertainty,
                 }
                 c["temp_reroute"] = meta
                 applied_row_indices.add(r_idx)
                 applied_circuit_obj_ids.add(id(c))
+                row_applied_any = True
                 if c.get("circuit_id"):
                     by_norm_cid[norm_fn(c["circuit_id"])] = meta
+
+            if row_applied_any:
+                if sw_date is None:
+                    date_warnings.append({
+                        "row": r_idx,
+                        "circuit_name": display_label,
+                        "switch_time": switch_time,
+                        "reason": (
+                            f"倒接时间{'格式无法精确解析（' + switch_time + '）' if switch_time else '未填写'}，"
+                            "请统一为 YYYY-MM-DD"
+                        ),
+                    })
+                if date_uncertainty:
+                    date_review_notes.append({
+                        "row": r_idx,
+                        "circuit_name": display_label,
+                        "switch_time": switch_time,
+                        "switch_back_time": back_text,
+                        "reason": date_uncertainty,
+                    })
             continue
 
         # 未匹配到开通有效电路的情况
         if matched_voice_only:
-            # 语音（VOICE）等不在系统统计范围的电路不产生误告警
             continue
 
         if matched_closed_reason:
@@ -499,7 +682,7 @@ def apply_temp_reroutes_from_workbook(
         # 边界 ①：检查是否为外局/非主表临时借道上海出口海缆
         matched_sh_cables: list[str] = []
         for spec in new_specs:
-            for cid in match_route_to_cable_ids(spec):
+            for cid in match_route_to_cable_ids(spec, include_external=False):
                 if cid not in matched_sh_cables:
                     matched_sh_cables.append(cid)
 
@@ -516,6 +699,16 @@ def apply_temp_reroutes_from_workbook(
                 "note": note,
                 "matched_cable_ids": matched_sh_cables,
             })
+            if sw_date is None:
+                date_warnings.append({
+                    "row": r_idx,
+                    "circuit_name": display_label,
+                    "switch_time": switch_time,
+                    "reason": (
+                        f"倒接时间{'格式无法精确解析（' + switch_time + '）' if switch_time else '未填写'}，"
+                        "请统一为 YYYY-MM-DD"
+                    ),
+                })
         elif channel_name or (
             biz_type in ("通道", "组网通道")
             and "不经过上海" not in orig_detail
@@ -524,7 +717,7 @@ def apply_temp_reroutes_from_workbook(
             warnings.append({
                 "row": r_idx,
                 "circuit_name": display_label,
-                "reason": "未在「金桥机房电路」匹配到开通业务电路（若为通道导通，请在电路名称列补充通道内电路）",
+                "reason": "未在「金桥机房电路」匹配到开通业务电路（若为通道导通，请在业务电路名称列补充通道内电路）",
             })
 
     return {
@@ -534,6 +727,51 @@ def apply_temp_reroutes_from_workbook(
         "external_transit_count": len(external_transits),
         "warning_count": len(warnings),
         "warnings": warnings,
+        "date_warning_count": len(date_warnings),
+        "date_warnings": date_warnings,
+        "date_review_notes": date_review_notes,
+        "skipped_post_fault": skipped_post_fault,
         "external_transits": external_transits,
         "by_norm_cid": by_norm_cid,
     }
+
+
+def apply_temp_reroutes_from_workbook(
+    wb,
+    open_circuits: list[dict],
+    extract_fn,
+    norm_fn,
+    other_main_status_by_id: dict[str, tuple[str, str]] | None = None,
+    closed_sheet_ids: set[str] | None = None,
+    as_of_date: date | None = None,
+) -> dict[str, Any]:
+    """兼容从 openpyxl 工作簿直接读取并应用临时路由倒接。"""
+    if TEMP_SHEET_NAME not in wb.sheetnames:
+        return apply_temp_reroutes_from_rows(
+            sheet_present=False,
+            header_rows=[],
+            data_rows=[],
+            open_circuits=open_circuits,
+            extract_fn=extract_fn,
+            norm_fn=norm_fn,
+            other_main_status_by_id=other_main_status_by_id,
+            closed_sheet_ids=closed_sheet_ids,
+            as_of_date=as_of_date,
+        )
+
+    ws = wb[TEMP_SHEET_NAME]
+    header_rows = list(ws.iter_rows(min_row=1, max_row=2, max_col=30, values_only=True))
+    data_rows = list(
+        enumerate(ws.iter_rows(min_row=3, max_col=30, values_only=True), start=3)
+    )
+    return apply_temp_reroutes_from_rows(
+        sheet_present=True,
+        header_rows=header_rows,
+        data_rows=data_rows,
+        open_circuits=open_circuits,
+        extract_fn=extract_fn,
+        norm_fn=norm_fn,
+        other_main_status_by_id=other_main_status_by_id,
+        closed_sheet_ids=closed_sheet_ids,
+        as_of_date=as_of_date,
+    )

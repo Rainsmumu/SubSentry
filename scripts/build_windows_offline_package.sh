@@ -28,6 +28,7 @@ APP_ITEMS=(
   fault_workflow.py
   report_builder.py
   supervisor_excel.py
+  sync_current_faults.py
   temp_reroute.py
   requirements.txt
   windows_manage.py
@@ -37,6 +38,7 @@ APP_ITEMS=(
   tests/test_cable_config.py
   tests/test_comparison.py
   tests/test_excel_builder.py
+  tests/test_fault_lifecycle_and_locks.py
   tests/test_fault_workflow.py
   tests/test_report_builder.py
   tests/test_supervisor_excel.py
@@ -54,6 +56,7 @@ ROOT_ITEMS=(
   set_env.bat
   start.bat
   stop_subsentry.bat
+  sync_current_faults.bat
   windows_manage.py
   WINDOWS_OFFLINE_DEPLOY.md
 )
@@ -196,6 +199,7 @@ echo "Assembling code-only update package..."
 copy_items "$UPDATE_ROOT/app" "${APP_ITEMS[@]}"
 copy_items "$UPDATE_ROOT/root_files" "${ROOT_ITEMS[@]}"
 cp "$ROOT/install_update.bat" "$UPDATE_ROOT/install_update.bat"
+cp "$ROOT/sync_current_faults.bat" "$UPDATE_ROOT/sync_current_faults.bat"
 cp "$ROOT/windows_manage.py" "$UPDATE_ROOT/windows_manage.py"
 printf '%s\n' "$VERSION" >"$UPDATE_ROOT/PACKAGE_VERSION.txt"
 write_version_file "$UPDATE_ROOT/VERSION.txt"

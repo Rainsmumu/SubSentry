@@ -19,7 +19,7 @@ from openpyxl.styles import (
 )
 from openpyxl.utils import get_column_letter
 
-from cable_config import CABLE_BY_ID
+from cable_config import ALL_CABLE_BY_ID, CABLE_BY_ID
 from circuit_analyzer import circuit_sort_key
 
 
@@ -36,14 +36,17 @@ def build_excel(
     cable_id: str,
     fault_time: str,
     circuits: list[dict],
+    is_drill: bool = False,
+    extra_subtitle: str = "",
 ) -> bytes:
     """
     生成统计表 xlsx 并返回字节流。
 
     circuits: circuit_analyzer.analyze() 返回的 circuits 列表，
               只包含 type=="IEPL" 的电路。
+    is_drill: 为 True 时在标题与事件描述中写入醒目的「模拟演练 · 严禁对外发送」标识（R3）。
     """
-    cable = CABLE_BY_ID.get(cable_id)
+    cable = ALL_CABLE_BY_ID.get(cable_id) or CABLE_BY_ID.get(cable_id)
     if not cable:
         raise ValueError(f"未知海缆 id：{cable_id}")
 
@@ -91,8 +94,12 @@ def build_excel(
     ws.merge_cells("A1:N1")
     ws.row_dimensions[1].height = 28
     cell = ws["A1"]
-    cell.value     = "国际海缆故障影响业务统计表"
-    cell.font      = title_font
+    if is_drill:
+        cell.value = "【模拟演练 · 严禁对外发送】国际海缆故障影响业务统计表"
+        cell.font  = Font(bold=True, size=14, color="C00000")
+    else:
+        cell.value = "国际海缆故障影响业务统计表"
+        cell.font  = title_font
     cell.alignment = center_va
 
     # ── Row 2：事件描述 ─────────────────────────────────────────────
@@ -102,6 +109,9 @@ def build_excel(
         f"  {dt.year} 年 {month} 月 {day} 日 {hour} 时 {minute:02d} 分，"
         f" {cable_name}  海缆系统在  {segment}  段落故障。具体影响业务如下："
     )
+    if is_drill:
+        suffix = f"  {extra_subtitle.strip()}" if extra_subtitle else ""
+        desc = f"【演练试算 · 非正式记录】{desc}{suffix}"
     cell = ws["A2"]
     cell.value     = desc
     cell.alignment = left_va

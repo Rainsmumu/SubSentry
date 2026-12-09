@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模拟演练 — 海缆故障传报系统</title>
+<script>
+  (() => {
+    let theme = 'light';
+    try {
+      theme = new URLSearchParams(location.search).get('theme')
+        || localStorage.getItem('subsentry-theme') || 'light';
+    } catch (_) {}
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  })();
+
+  function toggleTheme() {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    document.documentElement.style.colorScheme = next;
+    try { localStorage.setItem('subsentry-theme', next); } catch (_) {}
+  }
+</script>
+<script src="/assets/vendor/tailwindcss.js"></script>
+<script defer src="/assets/vendor/alpine.min.js"></script>
+<style>
+  [x-cloak] { display: none !important; }
+  :root {
+    --accent: #175d74;
+    --accent-strong: #124b5e;
+    --ring: rgba(23, 93, 116, .14);
+    --green: #0e8464;
+    --red: #cf4040;
+    --yellow: #a16207;
+    --blue: #2673a3;
+    --info: #0e7490;
+    --page: #f3f5f7;
+    --card: #ffffff;
+    --surface: #f7f8fa;
+    --border: #dde3e8;
+    --border-soft: #e8ecf0;
+    --text: #0e1922;
+    --text-secondary: #2b3f4d;
+    --text-muted: #48606d;
+    --text-dim: #5f747f;
+    --text-faint: #8d9aa5;
+    --accent-id: #0f6f80;
+    --header: #ffffff;
+    --header-border: #e2e7ec;
+    --row-critical: rgba(207, 64, 64, .05);
+    --shadow: 0 1px 2px rgba(23, 42, 58, .05);
+  }
+  html[data-theme="dark"] {
+    --accent: #2e8aa8;
+    --accent-strong: #38a0c0;
+    --ring: rgba(79, 179, 210, .22);
+    --green: #2fbf8f;
+    --red: #e85c5c;
+    --yellow: #ddab4a;
+    --blue: #5aa3d8;
+    --info: #6cc9de;
+    --page: #0e1417;
+    --card: #161d22;
+    --surface: #121a1e;
+    --border: #2a353c;
+    --border-soft: #202a30;
+    --text: #eaf1f5;
+    --text-secondary: #c6d2d9;
+    --text-muted: #a0afb9;
+    --text-dim: #8898a2;
+    --text-faint: #64727b;
+    --accent-id: #7fd4e8;
+    --header: #12181d;
+    --header-border: #232e35;
+    --row-critical: rgba(232, 92, 92, .055);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .25);
+  }
+  * { box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .site-header {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 13px 32px;
+    background: var(--header);
+    border-bottom: 1px solid var(--header-border);
+  }
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    color: #fff;
+    background: var(--accent);
+  }
+  .brand-mark svg { width: 20px; height: 20px; }
+  .main-grid { display: grid; grid-template-columns: minmax(340px, 410px) minmax(0, 1fr); gap: 20px; }
+  @media (max-width: 900px) { .main-grid { grid-template-columns: minmax(0, 1fr); } .site-header { padding: 13px 16px; } }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+  .surface-muted { background: var(--surface); border: 1px solid var(--border-soft); }
+  .section-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+  .section-meta { font-size: 12px; font-weight: 400; color: var(--text-dim); }
+  .input { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 8px 12px; font-size: 13.5px; height: 38px; outline: none; }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+  .btn-primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 9px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+  .btn-primary:hover { background: var(--accent-strong); }
+  .btn-primary:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 7px; padding: 6px 13px; font-size: 12.5px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .theme-pill { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none; }
+  .theme-pill:hover { border-color: var(--accent); color: var(--accent); }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .badge-broken { background: rgba(207, 64, 64, .1); color: var(--red); }
+  .badge-primary { background: rgba(161, 98, 7, .11); color: var(--yellow); }
+  .badge-backup { background: rgba(38, 115, 163, .1); color: var(--blue); }
+  .badge-normal { background: rgba(14, 132, 100, .1); color: var(--green); }
+  .badge-shanghai { background: rgba(15, 111, 128, .1); color: var(--accent-id); }
+  .badge-temp { background: rgba(14, 116, 144, .11); color: var(--info); }
+  .warn-banner { background: rgba(161, 98, 7, .07); border: 1px solid rgba(161, 98, 7, .24); border-radius: 8px; }
+  .copy-area { font-size: 13.5px; line-height: 1.85; white-space: pre-wrap; background: var(--surface); border: 1px solid var(--border-soft); border-radius: 8px; padding: 14px 16px; }
+  .data-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .data-table thead tr { border-bottom: 1px solid var(--border); }
+  .data-table tbody tr { border-bottom: 1px solid var(--border-soft); }
+  .impact-row-critical { background: var(--row-critical); }
+  .tab-bar { border-bottom: 1px solid var(--border); }
+  .tab-btn { padding: 7px 2px; margin: 0 12px -1px 0; font-size: 13px; cursor: pointer; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); background: transparent; }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  .metric-num { font-size: 21px; font-weight: 700; color: var(--red); }
+  .t-secondary { color: var(--text-secondary); }
+  .t-muted { color: var(--text-muted); }
+  .t-dim { color: var(--text-dim); }
+  .t-faint { color: var(--text-faint); }
+  .t-id { color: var(--accent-id); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; }
+  .t-warn { color: var(--yellow); }
+  .t-crit { color: var(--red); }
+  .text-amber-strong { color: var(--yellow); }
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="brand-mark" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+      <polygon points="6 4 20 12 6 20 6 4"/>
+    </svg>
+  </div>
+  <div>
+    <div class="flex items-center gap-2">
+      <span class="font-bold text-lg tracking-wide">模拟演练</span>
+      <span class="badge badge-primary">不计入正式故障记录</span>
+    </div>
+    <div class="text-xs t-dim mt-0.5">海缆故障影响试算与历史查询</div>
+  </div>
+  <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+    <a href="/" class="theme-pill">← 返回正式传报</a>
+    <button type="button" class="theme-pill" onclick="toggleTheme()">切换主题</button>
+  </div>
+</header>
+
+<div class="max-w-screen-xl mx-auto px-6 py-6" x-data="drillApp()" x-init="init()">
+
+  <div class="main-grid">
+    <!-- 左侧：演练条件 -->
+    <div class="flex flex-col gap-4">
+      <div class="card p-4">
+        <div class="section-title mb-3">
+          演练条件
+          <span class="ml-auto section-meta" x-show="datasource" x-text="datasource ? datasource.filename : ''"></span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 text-xs mb-3">
+          <button type="button" class="p-2 rounded border text-center cursor-pointer"
+                  :style="mode === 'differential' ? 'border-color:var(--accent);background:var(--surface);font-weight:600;color:var(--accent)' : 'border-color:var(--border);background:transparent;color:var(--text-muted)'"
+                  @click="mode = 'differential'">
+            单条海缆故障
+          </button>
+          <button type="button" class="p-2 rounded border text-center cursor-pointer"
+                  :style="mode === 'total' ? 'border-color:var(--accent);background:var(--surface);font-weight:600;color:var(--accent)' : 'border-color:var(--border);background:transparent;color:var(--text-muted)'"
+                  @click="mode = 'total'">
+            多海缆组合中断
+          </button>
+        </div>
+
+        <div class="mb-3" x-show="mode === 'differential'">
+          <label class="text-xs t-dim mb-1 block">故障海缆段落 *</label>
+          <select x-model="targetCableId" class="input w-full">
+            <option value="">— 请选择 —</option>
+            <template x-for="c in shanghaiCables" :key="c.id">
+              <option :value="c.id" x-text="c.label + '（' + c.route_desc + '）'"></option>
+            </template>
+          </select>
+        </div>
+
+        <div class="mb-4">
+          <label class="text-xs t-dim mb-1 block">故障时间 *</label>
+          <div class="flex gap-2">
+            <input type="datetime-local" x-model="faultTime" class="input flex-1 min-w-0">
+            <button type="button" class="btn-ghost" @click="faultTime = nowLocalInputValue()">此刻</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs t-dim" x-text="mode === 'differential' ? '同时中断的其他海缆' : '选择中断海缆'"></span>
+          <div class="flex gap-2 text-xs">
+            <button type="button" class="t-dim hover:underline bg-transparent border-0 p-0 cursor-pointer" @click="useLiveActive()">同步当前中断</button>
+            <button type="button" class="t-dim hover:underline bg-transparent border-0 p-0 cursor-pointer" @click="priorBrokenIds = []">清空</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 mb-2.5 text-xs">
+          <template x-for="c in shanghaiCables" :key="'p_' + c.id">
+            <label class="surface-muted px-2.5 py-1.5 rounded flex items-center gap-2 cursor-pointer"
+                   :style="mode === 'differential' && c.id === targetCableId ? 'opacity:.4' : ''">
+              <input type="checkbox" :value="c.id" x-model="priorBrokenIds"
+                     :disabled="mode === 'differential' && c.id === targetCableId">
+              <span x-text="c.label"></span>
+            </label>
+          </template>
+        </div>
+
+        <div class="text-xs t-dim mb-1.5">外地出口</div>
+        <div class="grid grid-cols-2 gap-1.5 mb-4 text-xs">
+          <template x-for="ec in externalCables" :key="'pe_' + ec.id">
+            <label class="surface-muted px-2.5 py-1.5 rounded flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" :value="ec.id" x-model="priorBrokenIds">
+              <span x-text="ec.label + '（' + ec.landing + '）'"></span>
+            </label>
+          </template>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <button type="button" class="btn-primary w-full" :disabled="loading" @click="runDrill()">
+            <span x-text="loading ? '试算中…' : '开始试算'"></span>
+          </button>
+          <button type="button" class="btn-ghost w-full justify-center"
+                  x-show="result" @click="downloadDrillExcel()">
+            下载演练统计表
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧：试算结果 -->
+    <div class="flex flex-col gap-5">
+      <div x-show="!result" class="card p-12 text-center t-dim text-sm">
+        在左侧选择海缆和时间，点击「开始试算」
+      </div>
+
+      <template x-if="result">
+        <div class="flex flex-col gap-5">
+          <!-- 文案预览 -->
+          <div class="card p-4" x-show="result.reports">
+            <div class="section-title mb-2">
+              通报文案预览
+              <span class="ml-auto section-meta">仅供演练参考，请勿外发</span>
+            </div>
+            <div class="flex gap-1 tab-bar mb-3">
+              <button type="button" class="tab-btn" :class="reportTab==='follow_wechat' && 'active'" @click="reportTab='follow_wechat'">微信通报</button>
+              <button type="button" class="tab-btn" :class="reportTab==='follow_email' && 'active'" @click="reportTab='follow_email'">影响邮件</button>
+              <button type="button" class="tab-btn" :class="reportTab==='first_email' && 'active'" @click="reportTab='first_email'">首报邮件</button>
+              <button type="button" class="tab-btn" :class="reportTab==='first_sms' && 'active'" @click="reportTab='first_sms'">首报短信</button>
+            </div>
+            <div class="copy-area" x-text="result.reports ? result.reports[reportTab] : ''"></div>
+          </div>
+
+          <!-- 业务影响统计 -->
+          <div class="card p-4">
+            <div class="section-title mb-3">
+              业务影响统计
+              <span class="ml-auto section-meta"
+                    x-show="result.broken_before_labels && result.broken_before_labels.length > 0"
+                    x-text="'同时中断：' + result.broken_before_labels.join('、')"></span>
+            </div>
+
+            <template x-if="result.ambiguous_qingdao_alerts && result.ambiguous_qingdao_alerts.length > 0">
+              <div class="warn-banner p-3 mb-4 text-xs">
+                <div class="font-semibold text-amber-strong mb-1"
+                     x-text="'请人工核实以下 ' + result.ambiguous_qingdao_alerts.length + ' 条电路是否双断（青岛路由尚未区分 S1N / S2）：'"></div>
+                <template x-for="(al, idx) in result.ambiguous_qingdao_alerts" :key="'dal'+idx">
+                  <div class="t-secondary mt-0.5">
+                    <span class="t-id" x-text="al.circuit_id"></span>
+                    <span class="ml-1.5" x-text="(al.customer || '') + ' ' + al.bandwidth"></span>
+                    <span class="t-dim ml-1.5" x-text="'（' + (al.routes || []).join(' / ') + '）'"></span>
+                  </div>
+                </template>
+              </div>
+            </template>
+
+            <div class="grid grid-cols-2 gap-3 mb-4">
+              <div class="surface-muted p-3 rounded-lg">
+                <div class="text-xs t-dim mb-1">IP带宽损失（中断）</div>
+                <div class="metric-num" x-text="formatGbps(result.summary.ip_loss_gbps)"></div>
+                <div class="text-xs t-faint mt-0.5" x-text="'上海落地 ' + formatGbps(result.summary.ip_loss_sh_gbps)"></div>
+              </div>
+              <div class="surface-muted p-3 rounded-lg">
+                <div class="text-xs t-dim mb-1">客户专线中断（无保护/双断）</div>
+                <div class="metric-num" x-text="result.summary.iepl_broken + ' 条'"></div>
+                <div class="text-xs t-faint mt-0.5" x-text="'上海落地 ' + result.summary.iepl_broken_sh + ' 条（Outbound ' + result.summary.iepl_broken_sh_outbound + ' 条）'"></div>
+              </div>
+            </div>
+
+            <div class="flex gap-1 tab-bar mb-3">
+              <button type="button" class="tab-btn text-xs" :class="circuitTab==='iepl' && 'active'" @click="circuitTab='iepl'">
+                客户专线 (<span x-text="result.iepl.length"></span>)
+              </button>
+              <button type="button" class="tab-btn text-xs" :class="circuitTab==='ip' && 'active'" @click="circuitTab='ip'">
+                IP电路 (<span x-text="result.ip.length"></span>)
+              </button>
+            </div>
+
+            <div x-show="currentCircuits().length === 0" class="text-center t-faint py-6 text-sm">暂无受影响电路</div>
+
+            <div class="overflow-x-auto" x-show="currentCircuits().length > 0">
+              <table class="data-table text-xs">
+                <thead>
+                  <tr>
+                    <th class="text-left t-dim py-2 pr-2 font-medium">#</th>
+                    <th class="text-left t-dim py-2 pr-2 font-medium">影响类型</th>
+                    <th class="text-left t-dim py-2 pr-2 font-medium">客户名称</th>
+                    <th class="text-left t-dim py-2 pr-2 font-medium">国际电路名</th>
+                    <th class="text-left t-dim py-2 pr-2 font-medium">A端</th>
+                    <th class="text-left t-dim py-2 pr-2 font-medium">Z端</th>
+                    <th class="text-left t-dim py-2 pr-3 font-medium">带宽</th>
+                    <th class="text-left t-dim py-2 font-medium">路由</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="(c, i) in currentCircuits()" :key="c.circuit_id + '_' + i">
+                    <tr :class="c.is_broken ? 'impact-row-critical' : ''">
+                      <td class="py-2 pr-2 t-faint" x-text="i+1"></td>
+                      <td class="py-2 pr-2 whitespace-nowrap">
+                        <span class="badge" :class="impactBadgeClass(c.impact_status)" x-text="c.impact_status"></span>
+                        <span x-show="c.is_shanghai" class="badge badge-shanghai ml-1">沪</span>
+                        <span x-show="c.is_temp_rerouted" class="badge badge-temp ml-1">临时导通</span>
+                      </td>
+                      <td class="py-2 pr-2 font-medium" x-text="c.customer || '—'"></td>
+                      <td class="py-2 pr-2 t-id" x-text="c.circuit_id || '—'"></td>
+                      <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_a"></td>
+                      <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_b"></td>
+                      <td class="py-2 pr-3 font-semibold t-warn whitespace-nowrap" x-text="c.bandwidth"></td>
+                      <td class="py-2 t-dim" x-text="formatCircuitRoutes(c)"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>
+
+<script>
+function drillApp() {
+  return {
+    shanghaiCables: [],
+    externalCables: [],
+    liveActiveIds: [],
+    datasource: null,
+    mode: 'differential',
+    targetCableId: '',
+    faultTime: '',
+    priorBrokenIds: [],
+    loading: false,
+    result: null,
+    reportTab: 'follow_wechat',
+    circuitTab: 'iepl',
+
+    async init() {
+      this.faultTime = this.nowLocalInputValue();
+      const res = await fetch('/api/drill/catalog');
+      const data = await res.json();
+      this.shanghaiCables = data.shanghai_cables || [];
+      this.externalCables = data.external_cables || [];
+      this.liveActiveIds = data.live_active_ids || [];
+      this.datasource = data.datasource || null;
+      this.priorBrokenIds = [...this.liveActiveIds];
+    },
+
+    useLiveActive() {
+      this.priorBrokenIds = this.liveActiveIds.filter(id => !(this.mode === 'differential' && id === this.targetCableId));
+    },
+
+    async runDrill() {
+      if (this.mode === 'differential' && !this.targetCableId) {
+        alert('请选择故障海缆段落');
+        return;
+      }
+      if (this.mode === 'total' && this.priorBrokenIds.length === 0) {
+        alert('请至少选择一条中断海缆');
+        return;
+      }
+      this.loading = true;
+      try {
+        const res = await fetch('/api/drill/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: this.mode,
+            target_cable_id: this.mode === 'differential' ? this.targetCableId : '',
+            fault_time: this.faultTime,
+            prior_broken_ids: this.priorBrokenIds,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) { alert(data.error || '试算失败'); return; }
+        this.result = data;
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async downloadDrillExcel() {
+      const res = await fetch('/api/drill/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: this.mode,
+          target_cable_id: this.mode === 'differential' ? this.targetCableId : (this.priorBrokenIds[0] || ''),
+          fault_time: this.faultTime,
+          prior_broken_ids: this.priorBrokenIds,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || '下载失败');
+        return;
+      }
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const m = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const filename = m ? decodeURIComponent(m[1]) : '模拟演练统计表.xlsx';
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+
+    currentCircuits() {
+      if (!this.result) return [];
+      return this.circuitTab === 'iepl' ? this.result.iepl : this.result.ip;
+    },
+
+    formatCircuitRoutes(c) {
+      return [
+        c.route1_display || c.route1,
+        c.route2_display || c.route2,
+        c.route3_display || c.route3,
+        c.route4_display || c.route4,
+      ].filter(x => x && String(x).trim() !== '').join(' / ') || '—';
+    },
+
+    formatGbps(v) {
+      if (v === undefined || v === null) return '--';
+      if (v === 0) return '0G';
+      if (v === Math.floor(v)) return v + 'G';
+      return parseFloat(v.toFixed(4)) + 'G';
+    },
+
+    impactBadgeClass(status) {
+      return {
+        '无保护': 'badge-broken',
+        '主备双断': 'badge-broken',
+        '主用': 'badge-primary',
+        '备用': 'badge-backup',
+      }[status] || 'badge-normal';
+    },
+
+    nowLocalInputValue() {
+      const d = new Date();
+      d.setSeconds(0, 0);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${y}-${m}-${day}T${hh}:${mm}`;
+    },
+  };
+}
+</script>
+</body>
+</html>

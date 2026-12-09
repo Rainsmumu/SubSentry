@@ -1,17 +1,20 @@
 """
-data_source.py — 槽路表数据源管理
+data_source.py — 槽路表数据源管理与新鲜度/质量自检
 
 统一管理"当前使用的槽路表 Excel 文件"：
   - 优先使用用户通过网页上传、保存到 data/uploads/ 的最新文件；
-  - 若尚未上传，则回退到项目内自带的样例文件
-    "上海ITMC电路槽路表0407改进版.xlsx"。
+  - 若尚未上传，则回退到项目内自带的默认槽路表。
 
-只读取其中的 "金桥机房电路" sheet。上传时会做基础校验
-（扩展名、能否打开、是否包含目标 sheet），并记录上传时间等元信息。
+包含：
+  - 上传校验与历史版本自动备份（保留最近 30 份）
+  - 文件指纹（SHA256 前 12 位）记录，供故障快照溯源（R9）
+  - 数据源新鲜度计算（距今天数，>7天标黄、>14天标红）（R7）
+  - 临时导通告警 + 青岛模糊路由写法自检汇总（R6、R8）
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -39,6 +42,8 @@ META_FILE = os.path.join(UPLOAD_DIR, "current_meta.json")
 # 尚未上传时使用的初始数据源（优先环境变量，其次选择项目根目录下最新的槽路表）
 LEGACY_SOURCE = os.path.join(BASE_DIR, "金桥机房电路表.xlsx")
 FALLBACK_0407_SOURCE = os.path.join(BASE_DIR, "上海ITMC电路槽路表0407改进版.xlsx")
+
+_hash_cache: dict[tuple[str, float], str] = {}
 
 
 def _resolve_default_source() -> str:
@@ -81,6 +86,27 @@ def get_current_path() -> str:
     if os.path.exists(default_source):
         return default_source
     return LEGACY_SOURCE
+
+
+def _compute_sha256_short(path: str) -> str:
+    """计算文件 SHA256 前 12 位并按 (path, mtime) 缓存。"""
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return ""
+    key = (path, mtime)
+    if key in _hash_cache:
+        return _hash_cache[key]
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        digest = h.hexdigest()[:12]
+        _hash_cache[key] = digest
+        return digest
+    except OSError:
+        return ""
 
 
 def _read_meta() -> dict:
@@ -144,7 +170,7 @@ def validate_workbook(path: str) -> None:
 
     try:
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    except Exception as e:  # openpyxl 会抛多种异常
+    except Exception as e:
         raise DataSourceError(f"无法打开 Excel 文件：{e}")
 
     try:
@@ -153,7 +179,6 @@ def validate_workbook(path: str) -> None:
                 f"缺少必需的 sheet「{TARGET_SHEET}」。当前包含：{', '.join(wb.sheetnames)}"
             )
         ws = wb[TARGET_SHEET]
-        # 基础表结构检查：至少要有表头 + 数据，且列数覆盖到电路状态列
         if ws.max_row < 3 or ws.max_column < 91:
             raise DataSourceError("「金桥机房电路」表结构不符合预期（行/列数不足）")
     finally:
@@ -184,30 +209,61 @@ def save_uploaded(tmp_path: str, original_name: str) -> dict:
         "original_name": original_name,
         "uploaded_at": datetime.now().isoformat(timespec="seconds"),
         "size_bytes": os.path.getsize(CURRENT_FILE),
+        "sha256_short": _compute_sha256_short(CURRENT_FILE),
     }
     _write_meta(meta)
     return get_status()
 
 
-def get_status() -> dict:
+def _compute_freshness(is_uploaded: bool, uploaded_at: str | None) -> tuple[int | None, str]:
     """
-    返回当前数据源状态，供前端展示：
-      - filename:    当前使用的文件展示名
-      - is_uploaded: 是否为用户上传（否则为项目自带默认样例）
-      - uploaded_at: 上传时间（仅上传时有）
-      - path:        实际读取路径（相对项目根）
-      - readable:    能否正常读取「金桥机房电路」sheet
-      - circuit_count: 开通且属于 IP/IEPL/IPLC/DDN/MPLS-VPN/NNI 的电路条数（读取成功时）
-      - error:       读取失败时的原因
+    计算槽路表上传距今天数与新鲜度等级：
+      - unuploaded:   尚未上传正式槽路表
+      - fresh:        <= 7 天
+      - stale_warn:   8 ~ 14 天（标黄提醒）
+      - stale_danger: > 14 天（标红强提醒）
     """
+    if not is_uploaded or not uploaded_at:
+        return None, "unuploaded"
+    try:
+        dt = datetime.fromisoformat(str(uploaded_at).replace(" ", "T"))
+        days = max(0, (datetime.now() - dt).days)
+    except ValueError:
+        return None, "unuploaded"
+    if days > 14:
+        return days, "stale_danger"
+    if days > 7:
+        return days, "stale_warn"
+    return days, "fresh"
+
+
+def get_source_fingerprint() -> dict:
+    """返回轻量级数据源版本信息，用于写入故障事件与锁定快照供事后溯源（R9）。"""
     path = get_current_path()
     is_uploaded = os.path.exists(CURRENT_FILE)
     meta = _read_meta() if is_uploaded else {}
+    filename = (
+        (meta.get("original_name") or os.path.basename(CURRENT_FILE))
+        if is_uploaded
+        else os.path.basename(path)
+    )
+    uploaded_at = meta.get("uploaded_at")
+    age_days, freshness_level = _compute_freshness(is_uploaded, uploaded_at)
+    sha256_short = meta.get("sha256_short") or _compute_sha256_short(path)
+    return {
+        "filename": filename,
+        "is_uploaded": is_uploaded,
+        "uploaded_at": uploaded_at,
+        "age_days": age_days,
+        "freshness_level": freshness_level,
+        "sha256_short": sha256_short,
+    }
 
-    if is_uploaded:
-        filename = meta.get("original_name") or os.path.basename(CURRENT_FILE)
-    else:
-        filename = os.path.basename(path)
+
+def get_status() -> dict:
+    """返回当前数据源状态、新鲜度、临时导通自检与青岛模糊写法自检，供前端展示。"""
+    path = get_current_path()
+    fp = get_source_fingerprint()
 
     try:
         display_path = (
@@ -216,27 +272,32 @@ def get_status() -> dict:
             else path
         )
     except ValueError:
-        # Windows 不同盘符之间不能计算 commonpath/relpath。
         display_path = path
 
     status: dict = {
-        "filename": filename,
-        "is_uploaded": is_uploaded,
-        "uploaded_at": meta.get("uploaded_at"),
+        "filename": fp["filename"],
+        "is_uploaded": fp["is_uploaded"],
+        "uploaded_at": fp["uploaded_at"],
+        "age_days": fp["age_days"],
+        "freshness_level": fp["freshness_level"],
+        "sha256_short": fp["sha256_short"],
         "path": display_path,
         "readable": False,
         "circuit_count": None,
         "temp_reroute": None,
+        "route_quality": None,
         "error": None,
     }
 
-    # 注意：不在此处调用 validate_workbook()——它会重新打开 13MB Excel，
-    # 使每次打开页面都卡数秒。校验只在上传时(save_uploaded)做一次即可；
-    # 状态读取直接用带缓存的 load_circuits()，数据源变化时会自动重载。
     try:
-        from circuit_analyzer import get_temp_reroute_info, load_circuits
+        from circuit_analyzer import (
+            get_route_quality_report,
+            get_temp_reroute_info,
+            load_circuits,
+        )
         circuits = load_circuits()
         temp_info = get_temp_reroute_info()
+        quality = get_route_quality_report()
         status["readable"] = True
         status["circuit_count"] = len(circuits)
         status["temp_reroute"] = {
@@ -246,7 +307,10 @@ def get_status() -> dict:
             "external_transit_count": temp_info["external_transit_count"],
             "warning_count": temp_info["warning_count"],
             "warnings": temp_info["warnings"],
+            "date_warning_count": temp_info.get("date_warning_count", 0),
+            "date_warnings": temp_info.get("date_warnings", []),
         }
+        status["route_quality"] = quality
     except FileNotFoundError:
         status["error"] = "找不到数据源文件"
     except KeyError:

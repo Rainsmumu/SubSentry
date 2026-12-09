@@ -259,6 +259,71 @@ class TempRerouteTests(unittest.TestCase):
                         self.assertEqual(s4a_ids.get("BEI/CU-TOK/CU EP007"), "备用")
                         self.assertNotIn("SZU/CU-SEL/KT EP002", s4a_ids)
 
+    def test_bidirectional_date_window_and_1208_header_layout(self):
+        """验证 R8 生效时间/倒回时间双向过滤，以及 12-08「业务电路名称 + 通道列填IP编号」新表头兼容。"""
+        from datetime import date
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xlsx_path = os.path.join(tmp, "table_1208_layout.xlsx")
+            wb = openpyxl.Workbook()
+            ws_main = wb.active
+            ws_main.title = "金桥机房电路"
+            h = [""] * 91
+            h[1], h[10], h[12], h[22] = "Site A", "Site B", "客户信息", "电路代号"
+            h[26], h[27], h[34], h[38], h[39], h[90] = "第一路由", "第二路由", "电路带宽", "电路性质", "合作方式", "电路状态"
+            ws_main.append(h)
+            ws_main.append([""] * 91)
+
+            def add_c(cid, cust, r1, r2="", ctype="IEPL"):
+                r = [""] * 91
+                r[1], r[10], r[12], r[22] = "上海", "日本", cust, cid
+                r[26], r[27], r[34], r[38], r[39], r[90] = r1, r2, "100G", ctype, "Outbound", "开通"
+                ws_main.append(r)
+
+            add_c("SHI/CU-TOK/CU EP097", "阿里云", "NCP S3", "TPE S1N")
+            add_c("BEI/CU-LAX/CU OTU4-007", "国际IP", "NCP S3", "", ctype="IP")
+            add_c("SHI/CU-SFO/CU OTU4-002", "通道列IP", "AAG香港", "", ctype="IP")
+
+            ws_temp = wb.create_sheet("临时路由倒接")
+            # 12-08 新表头：通道名称 | 业务电路名称 | 客户名称 | 速率 | 原路由 | | 导通后路由 | | 倒接时间 | 操作 | 审核 | 备注 | 倒回时间
+            ws_temp.append([
+                "通道名称", "业务电路名称", "客户名称", "速率",
+                "原路由", None, "导通后路由", None,
+                "倒接时间", "倒接操作人", "倒接审核人", "备注", "倒回时间",
+            ])
+            ws_temp.append([None, None, None, None, "海缆通道", "详细路由", "海缆通道", "详细路由"])
+            # 1) 11-10 才导通，无倒回
+            ws_temp.append(["", "SHI/CU-TOK/CU EP097", "阿里云", "100G", "NCP S3", "", "APG S3", "", "2026-11-10", "", "", "", ""])
+            # 2) 11-05 导通，11-20 倒回（在 11-15 生效，在 11-25 已失效）
+            ws_temp.append(["", "BEI/CU-LAX/CU OTU4-007R", "国际IP", "100G", "NCP S3", "", "APG S4", "", "2026-11-05", "", "", "", "2026-11-20"])
+            # 3) 12-04 将 IP 电路号填在「通道名称」列，业务电路名称为空
+            ws_temp.append(["SHI/CU-SFO/CU OTU4-002R", "", "通道列IP", "100G", "AAG香港", "", "TPE S1S", "", "2026-12-04", "", "", "", ""])
+            wb.save(xlsx_path)
+            wb.close()
+
+            circuit_analyzer.invalidate_cache()
+            with patch("circuit_analyzer._get_excel_path", return_value=xlsx_path):
+                # A. 11-09 故障：11-10 的 EP097 事后导通不套用（仍走 NCP S3）；OTU4-007 在有效期内（已导至 APG S4）
+                res_1109 = circuit_analyzer.analyze(["NCP_S3"], as_of_date=date(2026, 11, 9))
+                ids_1109 = {c["circuit_id"]: c["impact_status"] for c in res_1109["circuits"]}
+                self.assertIn("SHI/CU-TOK/CU EP097", ids_1109)
+                self.assertNotIn("BEI/CU-LAX/CU OTU4-007", ids_1109)
+
+                # B. 11-15 故障：EP097 已导走；OTU4-007 尚未倒回（11-20 才倒回），故在 APG S4 上命中！
+                res_1115 = circuit_analyzer.analyze(["APG_S4"], as_of_date=date(2026, 11, 15))
+                ids_1115 = {c["circuit_id"] for c in res_1115["circuits"]}
+                self.assertIn("BEI/CU-LAX/CU OTU4-007", ids_1115)
+
+                # C. 11-25 故障：OTU4-007 已于 11-20 倒回原路由 NCP S3，APG S4 不再受影响
+                res_1125 = circuit_analyzer.analyze(["APG_S4"], as_of_date=date(2026, 11, 25))
+                ids_1125 = {c["circuit_id"] for c in res_1125["circuits"]}
+                self.assertNotIn("BEI/CU-LAX/CU OTU4-007", ids_1125)
+
+                # D. 12-08 最新状态：通道列 IP OTU4-002R 成功识别替换至 TPE S1S
+                res_1208 = circuit_analyzer.analyze(["TPE_S1S"], as_of_date=date(2026, 12, 8))
+                ids_1208 = {c["circuit_id"] for c in res_1208["circuits"]}
+                self.assertIn("SHI/CU-SFO/CU OTU4-002", ids_1208)
+
 
 if __name__ == "__main__":
     unittest.main()
