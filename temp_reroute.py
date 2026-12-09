@@ -170,10 +170,12 @@ def _detect_columns(row1: tuple, row2: tuple) -> dict[str, int | None]:
 
         if h1 == "客户名称":
             cols["customer"] = idx
-        elif h1 == "通道名称":
+        elif "通道" in h1 and "海缆通道" not in h1 and cols["channel_name"] is None:
             cols["channel_name"] = idx
-        elif h1 in ("电路名称", "业务电路名称") or "电路名称" in h1:
+        elif "电路" in h1 and cols["circuit_name"] is None:
             cols["circuit_name"] = idx
+        elif "客户" in h1 and cols["customer"] is None:
+            cols["customer"] = idx
         elif h1 == "速率":
             cols["bandwidth"] = idx
         elif h1 == "原路由":
@@ -194,6 +196,9 @@ def _detect_columns(row1: tuple, row2: tuple) -> dict[str, int | None]:
         if h1 == "业务类型" or h2 == "业务类型":
             cols["biz_type"] = idx
 
+    if cols["circuit_name"] is None and cols["channel_name"] is not None:
+        cols["circuit_name"] = cols["channel_name"]
+
     return cols
 
 
@@ -210,8 +215,13 @@ def _leg_matches_spec(main_leg: str, orig_spec: str) -> bool:
     return _normalize_route(main_leg) == _normalize_route(orig_spec)
 
 
+def _looks_like_circuit_code(text: str) -> bool:
+    """真实电路/通道编号必含数字或斜杠；纯中英文名称（如'集团IP'、'阿里云计算有限公司'）为客户说明。"""
+    return bool(re.search(r"[0-9/]", text))
+
+
 def _extract_candidate_names(raw_circuit_cell: str, extract_fn) -> list[str]:
-    """从「电路名称/通道名称」单元格拆出候选电路编号列表（支持多行及括号包裹）。"""
+    """从「电路名称 / 业务电路及客户名称 / 通道名称」单元格拆出候选电路编号列表。"""
     if not raw_circuit_cell:
         return []
     candidates = []
@@ -224,11 +234,27 @@ def _extract_candidate_names(raw_circuit_cell: str, extract_fn) -> list[str]:
             continue
         if line.startswith("电路编码") or line.startswith("电路编号"):
             continue
-        if line in ("临时导通主用", "临时导通备用", "主用", "备用"):
+        if line in ("临时导通主用", "临时导通备用", "主用", "备用", "集团IP", "国际IP"):
+            continue
+        if not _looks_like_circuit_code(line):
             continue
         extracted = extract_fn(line)
-        candidates.append(extracted or line)
+        cand = extracted or line
+        if _looks_like_circuit_code(cand):
+            candidates.append(cand)
     return candidates
+
+
+def _extract_customer_hint(raw_circuit_cell: str) -> str:
+    """从合并列「业务电路及客户名称」提取纯客户/业务说明文字（如'集团IP'、'NTT Global Network'）。"""
+    if not raw_circuit_cell:
+        return ""
+    hints = []
+    for raw_line in str(raw_circuit_cell).splitlines():
+        line = raw_line.strip().strip("()（）").strip()
+        if line and not _looks_like_circuit_code(line):
+            hints.append(line)
+    return " / ".join(hints)
 
 
 def empty_temp_reroute_info() -> dict[str, Any]:
@@ -376,6 +402,9 @@ def apply_temp_reroutes_from_rows(
 
         circuit_candidates = _extract_candidate_names(circuit_cell, extract_fn)
         channel_candidates = _extract_candidate_names(channel_name, extract_fn)
+        customer_hint = _extract_customer_hint(circuit_cell)
+        if not customer and customer_hint:
+            customer = customer_hint
         rough_label = (
             " / ".join(circuit_candidates)
             or " / ".join(channel_candidates)
@@ -430,18 +459,21 @@ def apply_temp_reroutes_from_rows(
                     "已暂按生效套用，请人工核对"
                 )
 
-        # 兼容 12-08 表将 IP 单电路编号填在「通道名称」列而「业务电路名称」留空的情况
+        # 兼容 12-08 / 12-10 表将单条专线或 IP 电路编号填在「通道名称」列、
+        # 而「业务电路及客户名称」留空或仅填客户说明（如“集团IP”“NTT Global Network”）的情况。
+        # 仅当明确标注为「通道/组网通道」且通道名本身不在主表开通电路中时，才提示补充子业务电路。
         candidates = circuit_candidates
-        if not candidates and channel_candidates and _lookup_hits(channel_candidates):
-            candidates = channel_candidates
+        if not candidates and channel_candidates:
+            is_unmatched_bearer_channel = (
+                biz_type in ("通道", "组网通道")
+                and not _lookup_hits(channel_candidates)
+            )
+            if not is_unmatched_bearer_channel:
+                candidates = channel_candidates
 
         display_label = " / ".join(candidates) or " / ".join(channel_candidates) or channel_name or f"第{r_idx}行"
-        if channel_candidates and circuit_candidates and not _lookup_hits(circuit_candidates):
-            # 例如通道列写了外局电路编号、电路名称列写了客户名（如 NTT Global Network）
-            ch_str = " / ".join(channel_candidates)
-            cid_str = " / ".join(circuit_candidates)
-            if ch_str and cid_str and ch_str != cid_str:
-                display_label = f"{ch_str}（{cid_str}）"
+        if not circuit_candidates and customer_hint and display_label and customer_hint not in display_label:
+            display_label = f"{display_label}（{customer_hint}）"
 
         orig_specs = _clean_route_lines(orig_cable)
         new_specs = _clean_route_lines(new_cable)
@@ -709,15 +741,22 @@ def apply_temp_reroutes_from_rows(
                         "请统一为 YYYY-MM-DD"
                     ),
                 })
-        elif channel_name or (
+        elif (
             biz_type in ("通道", "组网通道")
             and "不经过上海" not in orig_detail
             and "未经过上海" not in orig_detail
+        ) or (
+            channel_name
+            and not candidates
+            and (
+                any(match_route_to_cable_ids(s, include_external=False) for s in orig_specs)
+                or is_ambiguous_shanghai_route(orig_cable)
+            )
         ):
             warnings.append({
                 "row": r_idx,
                 "circuit_name": display_label,
-                "reason": "未在「金桥机房电路」匹配到开通业务电路（若为通道导通，请在业务电路名称列补充通道内电路）",
+                "reason": "未在「金桥机房电路」匹配到开通业务电路（若为通道导通，请补充通道内涉及的业务电路）",
             })
 
     return {

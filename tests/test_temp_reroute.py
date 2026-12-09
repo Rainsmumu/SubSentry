@@ -324,6 +324,52 @@ class TempRerouteTests(unittest.TestCase):
                 ids_1208 = {c["circuit_id"] for c in res_1208["circuits"]}
                 self.assertIn("SHI/CU-SFO/CU OTU4-002", ids_1208)
 
+    def test_1210_merged_circuit_and_customer_header_layout(self):
+        """验证 12-10 表头（通道名称 | 业务电路及客户名称）及电路号填在通道列、第二列填集团IP或电路+客户多行的兼容。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            xlsx_path = os.path.join(tmp, "table_1210_layout.xlsx")
+            wb = openpyxl.Workbook()
+            ws_main = wb.active
+            ws_main.title = "金桥机房电路"
+            h = [""] * 91
+            h[1], h[10], h[12], h[22] = "Site A", "Site B", "客户信息", "电路代号"
+            h[26], h[27], h[34], h[38], h[39], h[90] = "第一路由", "第二路由", "电路带宽", "电路性质", "合作方式", "电路状态"
+            ws_main.append(h)
+            ws_main.append([""] * 91)
+
+            def add_c(cid, cust, r1, r2="", ctype="IEPL"):
+                r = [""] * 91
+                r[1], r[10], r[12], r[22] = "上海", "日本", cust, cid
+                r[26], r[27], r[34], r[38], r[39], r[90] = r1, r2, "100G", ctype, "Outbound", "开通"
+                ws_main.append(r)
+
+            add_c("BEI/CU-LAX/CU OTU4-007", "国际IP", "NCP S3", "", ctype="IP")
+            add_c("SHI/CU-TOK/CU EP097", "阿里云", "NCP S3", "TPE S1N")
+            add_c("SHI/CU-TPE/CU EP009", "深圳希沫", "TPE S4", "")
+
+            ws_temp = wb.create_sheet("临时路由倒接")
+            ws_temp.append([
+                "通道名称", "业务电路及客户名称", "速率",
+                "原路由", None, "导通后路由", None,
+                "倒接时间", "倒接操作人", "倒接审核人", "备注", "倒回时间",
+            ])
+            ws_temp.append([None, None, None, "海缆通道", "详细路由", "海缆通道", "详细路由"])
+            # 1) 通道列填 IP 电路号，业务电路及客户名称列填“集团IP”
+            ws_temp.append(["BEI/CU-LAX/CU OTU4-007R", "集团IP", "100G", "NCP S3", "", "APG S4", "", "2026-11-10", "", "", "", ""])
+            # 2) 业务电路及客户名称列同时写电路号与换行客户名
+            ws_temp.append(["SHI/CU-TOK3/CU GE100L005R", "\nSHI/CU-TOK/CU EP097\n阿里云计算有限公司", "100G", "NCP S3", "", "APG S3", "", "2026-11-10", "", "", "", ""])
+            ws_temp.append(["SHI/CU-TPE/CU GE1L007", "SHI/CU-TPE/CU EP009\n深圳希沫商贸有限公司", "1G", "TPE S4", "", "C2C", "", "2026-12-09", "", "", "", ""])
+            wb.save(xlsx_path)
+            wb.close()
+
+            circuit_analyzer.invalidate_cache()
+            with patch("circuit_analyzer._get_excel_path", return_value=xlsx_path):
+                st = data_source.get_status()
+                self.assertEqual(st["temp_reroute"]["applied_circuit_count"], 3)
+                self.assertEqual(st["temp_reroute"]["warning_count"], 0)
+                tpe4 = circuit_analyzer.analyze(["TPE_S4"])
+                self.assertEqual(len(tpe4["circuits"]), 0)  # EP009 已成功临时导走
+
 
 if __name__ == "__main__":
     unittest.main()
