@@ -327,6 +327,36 @@ class FaultLifecycleAndLocksTests(unittest.TestCase):
         finally:
             wb.close()
 
+        # 验证演练完整五阶段流程（保存首报申告数、下载专业主管文件、勾选渠道），全程不修改 fault_state.json
+        wf_save = self.client.post(
+            "/api/drill/workflow",
+            json={
+                "action": "save_fields",
+                "mode": "differential",
+                "target_cable_id": "APG_S3",
+                "fault_time": "2026-12-08T16:00",
+                "prior_broken_ids": ["TPE_S2"],
+                "stage_id": "first_report",
+                "fields": {"complaint_count": "0"},
+                "workflow_state": None,
+            },
+        )
+        self.assertEqual(wf_save.status_code, 200)
+        wf_state = wf_save.get_json()["workflow_state"]
+
+        sup_res = self.client.post(
+            "/api/drill/supervisor-download",
+            json={
+                "mode": "differential",
+                "target_cable_id": "APG_S3",
+                "fault_time": "2026-12-08T16:00",
+                "prior_broken_ids": ["TPE_S2"],
+                "stage_id": "first_report",
+                "workflow_state": wf_state,
+            },
+        )
+        self.assertEqual(sup_res.status_code, 200)
+
         with open(self.state_file, "rb") as f:
             after_bytes = f.read()
         after_mtime = os.path.getmtime(self.state_file)

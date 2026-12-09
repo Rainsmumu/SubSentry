@@ -109,12 +109,14 @@
   .surface-muted { background: var(--surface); border: 1px solid var(--border-soft); }
   .section-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
   .section-meta { font-size: 12px; font-weight: 400; color: var(--text-dim); }
-  .input { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 8px 12px; font-size: 13.5px; height: 38px; outline: none; }
+  .input { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 8px 12px; font-size: 13.5px; outline: none; }
+  .input-uniform { height: 38px; }
+  textarea.input { min-height: 78px; height: auto; resize: vertical; }
   .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
-  .btn-primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 9px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 8px 18px; font-weight: 600; font-size: 14px; cursor: pointer; }
   .btn-primary:hover { background: var(--accent-strong); }
   .btn-primary:disabled { opacity: .45; cursor: not-allowed; }
-  .btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 7px; padding: 6px 13px; font-size: 12.5px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 7px; padding: 6px 14px; font-size: 13px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
   .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
   .theme-pill { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none; }
   .theme-pill:hover { border-color: var(--accent); color: var(--accent); }
@@ -126,6 +128,9 @@
   .badge-shanghai { background: rgba(15, 111, 128, .1); color: var(--accent-id); }
   .badge-temp { background: rgba(14, 116, 144, .11); color: var(--info); }
   .warn-banner { background: rgba(161, 98, 7, .07); border: 1px solid rgba(161, 98, 7, .24); border-radius: 8px; }
+  .collapse-card { background: var(--surface); border: 1px solid var(--border-soft); border-radius: 8px; }
+  .collapse-trigger { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; }
+  .collapse-trigger:hover { color: var(--accent); }
   .copy-area { font-size: 13.5px; line-height: 1.85; white-space: pre-wrap; background: var(--surface); border: 1px solid var(--border-soft); border-radius: 8px; padding: 14px 16px; }
   .data-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   .data-table thead tr { border-bottom: 1px solid var(--border); }
@@ -135,11 +140,44 @@
   .tab-btn { padding: 7px 2px; margin: 0 12px -1px 0; font-size: 13px; cursor: pointer; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); background: transparent; }
   .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
   .metric-num { font-size: 21px; font-weight: 700; color: var(--red); }
+
+  /* 与正式页面完全一致的五阶段故障全流程时间线 */
+  .workflow-line { display: grid; grid-template-columns: repeat(var(--stage-count), minmax(112px, 1fr)); gap: 0; overflow-x: auto; padding: 8px 2px 2px; }
+  .workflow-stage { position: relative; min-width: 112px; border: 0; background: transparent; color: var(--text-dim); cursor: pointer; text-align: center; padding: 0 8px 12px; }
+  .workflow-stage::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; height: 2px; background: var(--border); }
+  .workflow-stage:first-child::before { left: 50%; }
+  .workflow-stage:last-child::before { right: 50%; }
+  .workflow-dot { position: relative; z-index: 1; width: 34px; height: 34px; margin: 0 auto 8px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; background: var(--card); color: var(--text-faint); font-size: 13px; font-weight: 700; transition: all .18s ease; }
+  .workflow-stage.is-completed .workflow-dot { border-color: var(--green); background: var(--green); color: #fff; }
+  .workflow-stage.is-progress .workflow-dot { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 4px var(--ring); }
+  .workflow-stage.is-waiting .workflow-dot { border-style: dashed; }
+  .workflow-stage.is-active { color: var(--text); font-weight: 700; }
+  .workflow-stage.is-active .workflow-dot { border-color: var(--accent); }
+  .workflow-label { display: block; font-size: 12px; white-space: nowrap; }
+  .workflow-state { display: block; margin-top: 3px; font-size: 10px; font-weight: 400; color: var(--text-faint); }
+  .workflow-panel { background: var(--surface); border: 1px solid var(--border-soft); border-radius: 9px; }
+  .task-item { border-bottom: 1px solid var(--border-soft); }
+  .task-item:last-child { border-bottom: 0; }
+  .task-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; }
+  .task-check { width: 25px; height: 25px; flex: none; border-radius: 50%; border: 1.5px solid var(--border); background: var(--card); color: transparent; display: grid; place-items: center; cursor: pointer; font-size: 14px; font-weight: 800; transition: all .15s; }
+  .task-check:hover { border-color: var(--accent); }
+  .task-check.done { color: #fff; border-color: var(--green); background: var(--green); }
+  .task-check:disabled { opacity: .45; cursor: not-allowed; }
+  .task-channel { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; color: var(--text); padding: 4px 0; text-align: left; cursor: pointer; }
+  .task-channel:disabled { cursor: default; }
+  .task-chevron { width: 17px; height: 17px; margin-left: auto; flex: none; color: var(--text-faint); transition: transform .18s ease, color .18s ease; }
+  .task-channel.is-open .task-chevron { transform: rotate(180deg); color: var(--accent); }
+  .task-content { margin: 0 0 12px 35px; padding: 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--card); }
+  .task-content .copy-area { min-height: 0; padding: 12px; font-size: 13px; line-height: 1.75; }
+  .fixed-info-chip { padding: 5px 9px; border-radius: 6px; background: var(--card); border: 1px solid var(--border-soft); font-size: 11px; color: var(--text-muted); }
+
   .t-secondary { color: var(--text-secondary); }
   .t-muted { color: var(--text-muted); }
   .t-dim { color: var(--text-dim); }
   .t-faint { color: var(--text-faint); }
   .t-id { color: var(--accent-id); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; }
+  .t-info { color: var(--info); }
+  .t-ok { color: var(--green); }
   .t-warn { color: var(--yellow); }
   .t-crit { color: var(--red); }
   .text-amber-strong { color: var(--yellow); }
@@ -158,7 +196,7 @@
       <span class="font-bold text-lg tracking-wide">模拟演练</span>
       <span class="badge badge-primary">不计入正式故障记录</span>
     </div>
-    <div class="text-xs t-dim mt-0.5">海缆故障影响试算与历史查询</div>
+    <div class="text-xs t-dim mt-0.5">与正式传报流程完全一致 · 支持全流程演练与附件下载</div>
   </div>
   <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
     <a href="/" class="theme-pill">← 返回正式传报</a>
@@ -181,7 +219,7 @@
           <button type="button" class="p-2 rounded border text-center cursor-pointer"
                   :style="mode === 'differential' ? 'border-color:var(--accent);background:var(--surface);font-weight:600;color:var(--accent)' : 'border-color:var(--border);background:transparent;color:var(--text-muted)'"
                   @click="mode = 'differential'">
-            单条海缆故障
+            单条海缆故障（全流程）
           </button>
           <button type="button" class="p-2 rounded border text-center cursor-pointer"
                   :style="mode === 'total' ? 'border-color:var(--accent);background:var(--surface);font-weight:600;color:var(--accent)' : 'border-color:var(--border);background:transparent;color:var(--text-muted)'"
@@ -192,7 +230,7 @@
 
         <div class="mb-3" x-show="mode === 'differential'">
           <label class="text-xs t-dim mb-1 block">故障海缆段落 *</label>
-          <select x-model="targetCableId" class="input w-full">
+          <select x-model="targetCableId" class="input input-uniform w-full">
             <option value="">— 请选择 —</option>
             <template x-for="c in shanghaiCables" :key="c.id">
               <option :value="c.id" x-text="c.label + '（' + c.route_desc + '）'"></option>
@@ -201,9 +239,9 @@
         </div>
 
         <div class="mb-4">
-          <label class="text-xs t-dim mb-1 block">故障时间 *</label>
+          <label class="text-xs t-dim mb-1 block">中断时间 *</label>
           <div class="flex gap-2">
-            <input type="datetime-local" x-model="faultTime" class="input flex-1 min-w-0">
+            <input type="datetime-local" x-model="faultTime" class="input input-uniform flex-1 min-w-0">
             <button type="button" class="btn-ghost" @click="faultTime = nowLocalInputValue()">此刻</button>
           </div>
         </div>
@@ -237,123 +275,345 @@
           </template>
         </div>
 
-        <div class="flex flex-col gap-2">
-          <button type="button" class="btn-primary w-full" :disabled="loading" @click="runDrill()">
-            <span x-text="loading ? '试算中…' : '开始试算'"></span>
-          </button>
-          <button type="button" class="btn-ghost w-full justify-center"
-                  x-show="result" @click="downloadDrillExcel()">
-            下载演练统计表
-          </button>
-        </div>
+        <button type="button" class="btn-primary w-full" :disabled="loading" @click="runDrill()">
+          <span x-text="loading ? '分析中…' : '生成演练通报'"></span>
+        </button>
       </div>
     </div>
 
-    <!-- 右侧：试算结果 -->
+    <!-- 右侧：与正式主页完全一致的五阶段流程 + 业务影响统计 -->
     <div class="flex flex-col gap-5">
       <div x-show="!result" class="card p-12 text-center t-dim text-sm">
-        在左侧选择海缆和时间，点击「开始试算」
+        在左侧选择故障海缆和时间，点击「生成演练通报」
       </div>
 
+      <!-- 故障处理进度（与正式页面完全一致的五阶段流程，含下载文件 & 下载附件按钮） -->
+      <div class="card p-4" x-show="result && result.workflow" x-cloak>
+        <div class="flex items-center gap-4 mb-3">
+          <div class="section-title">故障处理进度</div>
+          <span class="ml-auto section-meta">演练沙箱（不写入正式记录）</span>
+        </div>
+
+        <div class="workflow-line"
+             :style="`--stage-count:${applicableWorkflowStages().length || 1}`">
+          <template x-for="(stage, index) in applicableWorkflowStages()" :key="stage.id">
+            <button type="button" class="workflow-stage"
+                    :class="workflowStageClass(stage)"
+                    @click="selectWorkflowStage(stage.id)">
+              <span class="workflow-dot" x-text="stage.status === 'completed' ? '✓' : index + 1"></span>
+              <span class="workflow-label" x-text="stage.label"></span>
+              <span class="workflow-state" x-text="workflowStatusLabel(stage.status)"></span>
+            </button>
+          </template>
+        </div>
+
+        <template x-if="currentWorkflowStage()">
+          <div class="workflow-panel p-4 mt-3">
+            <div class="flex items-start gap-3 flex-wrap">
+              <div>
+                <div class="font-bold text-sm" x-text="currentWorkflowStage().label"></div>
+                <div class="text-xs t-dim mt-1" x-text="workflowStageHint(currentWorkflowStage())"></div>
+              </div>
+              <span class="badge ml-auto"
+                    :class="currentWorkflowStage().status === 'completed' ? 'badge-normal' : 'badge-backup'"
+                    x-text="workflowStatusLabel(currentWorkflowStage().status)"></span>
+            </div>
+
+            <div class="flex flex-wrap gap-2 mt-3" x-show="result && result.cable">
+              <span class="fixed-info-chip" x-text="result && result.cable ? ('登陆站：' + result.cable.landing) : ''"></span>
+              <span class="fixed-info-chip" x-text="result && result.cable ? ('段落方向：' + result.cable.route_desc) : ''"></span>
+              <span class="fixed-info-chip" x-text="result && result.cable ? ('影响方向：' + result.cable.direction) : ''"></span>
+            </div>
+
+            <!-- 各阶段变量填写 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"
+                 x-show="selectedStage === 'first_report'">
+              <div>
+                <label class="text-xs t-dim mb-1 block">首报时用户申告数 *</label>
+                <input class="input input-uniform w-full" type="number" min="0"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.complaint_count" placeholder="请填写当前已收到的申告数">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"
+                 x-show="selectedStage === 'breakpoint_report'">
+              <div>
+                <label class="text-xs t-dim mb-1 block">断点距离崇明登陆站（公里）*</label>
+                <input class="input input-uniform w-full" type="number" min="0" step="0.1"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.distance_km" placeholder="例如：126.4">
+              </div>
+              <div>
+                <label class="text-xs t-dim mb-1 block">当前用户申告数 *</label>
+                <input class="input input-uniform w-full" type="number" min="0"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.complaint_count">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4"
+                 x-show="selectedStage === 'repair_plan_report'">
+              <div>
+                <label class="text-xs t-dim mb-1 block">计划开始维修日期 *</label>
+                <input class="input input-uniform w-full" type="date"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.repair_start_date">
+              </div>
+              <div>
+                <label class="text-xs t-dim mb-1 block">预计修复日期 *</label>
+                <input class="input input-uniform w-full" type="date"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.expected_restore_date">
+              </div>
+              <div>
+                <label class="text-xs t-dim mb-1 block">当前用户申告数 *</label>
+                <input class="input input-uniform w-full" type="number" min="0"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.complaint_count">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"
+                 x-show="selectedStage === 'final_report'">
+              <div>
+                <label class="text-xs t-dim mb-1 block">实际修复时间 *</label>
+                <input class="input input-uniform w-full" type="datetime-local"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.actual_restore_time">
+              </div>
+              <div>
+                <label class="text-xs t-dim mb-1 block">最终用户申告数 *</label>
+                <input class="input input-uniform w-full" type="number" min="0"
+                       :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                       x-model="stageForm.complaint_count">
+              </div>
+              <div class="md:col-span-2">
+                <label class="text-xs t-dim mb-1 block">最终故障原因 *</label>
+                <textarea class="input w-full" x-model="stageForm.fault_cause"
+                          :disabled="currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready"
+                          placeholder="例如：经TPE NOC确认，故障由渔业作业造成海缆外力损伤。"></textarea>
+              </div>
+            </div>
+
+            <div class="mt-3"
+                 x-show="['first_report','breakpoint_report','repair_plan_report','final_report'].includes(selectedStage)">
+              <button type="button" class="btn-primary"
+                      :disabled="workflowSaving || (currentWorkflowStage().status === 'completed' && currentWorkflowStage().ready)"
+                      @click="saveStageFields()">
+                <span x-text="workflowSaving ? '保存中…' : '保存本阶段信息'"></span>
+              </button>
+              <span class="text-xs t-ok ml-2" x-show="workflowSaved">信息已保存，演练通报内容已更新</span>
+            </div>
+
+            <div class="mt-4">
+              <div class="text-xs font-semibold t-secondary mb-1">传报渠道确认</div>
+              <template x-for="task in currentWorkflowStage().tasks" :key="task.id">
+                <div class="task-item">
+                  <div class="task-row">
+                    <button type="button" class="task-check" :class="task.completed && 'done'"
+                            :disabled="workflowSaving || (!currentWorkflowStage().can_complete && !task.completed)"
+                            @click="toggleWorkflowTask(task)">
+                      <span>✓</span>
+                    </button>
+                    <button type="button" class="task-channel"
+                            :class="expandedTasks.includes(task.id) && 'is-open'"
+                            :disabled="!taskHasReport(task)"
+                            @click="toggleTaskContent(task)">
+                      <span class="min-w-0">
+                        <span class="text-sm font-medium block" x-text="task.label"></span>
+                        <span class="text-xs t-faint block" x-show="task.completed"
+                              x-text="'完成于 ' + formatDateTime(task.completed_at)"></span>
+                        <span class="text-xs t-warn mt-0.5 block"
+                              x-show="task.id === 'supervisor_excel' && (!currentWorkflowStage().ready || stageHasUnsavedChanges())">
+                          请先保存本阶段信息，再下载文件
+                        </span>
+                      </span>
+                      <svg class="task-chevron" x-show="taskHasReport(task)" viewBox="0 0 24 24" fill="none"
+                           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                      </svg>
+                    </button>
+                    <button type="button" class="btn-ghost"
+                            x-show="task.id === 'supervisor_excel'"
+                            @click="downloadSupervisorExcel(selectedStage)">下载文件</button>
+                    <button type="button" class="btn-ghost"
+                            x-show="task.id === 'email_attachment'"
+                            @click="downloadDrillExcel()">下载附件</button>
+                  </div>
+                  <div class="task-content" x-show="expandedTasks.includes(task.id) && taskHasReport(task)">
+                    <div class="copy-area" x-text="reportTextForTask(task.id)"></div>
+                    <div class="mt-2">
+                      <button type="button" class="btn-ghost" @click="copyText(reportTextForTask(task.id))">
+                        <span x-text="copied ? '已复制' : '复制文案'"></span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- 业务影响统计（标题栏右侧同时常驻「下载影响附件」快捷按钮） -->
       <template x-if="result">
-        <div class="flex flex-col gap-5">
-          <!-- 文案预览 -->
-          <div class="card p-4" x-show="result.reports">
-            <div class="section-title mb-2">
-              通报文案预览
-              <span class="ml-auto section-meta">仅供演练参考，请勿外发</span>
-            </div>
-            <div class="flex gap-1 tab-bar mb-3">
-              <button type="button" class="tab-btn" :class="reportTab==='follow_wechat' && 'active'" @click="reportTab='follow_wechat'">微信通报</button>
-              <button type="button" class="tab-btn" :class="reportTab==='follow_email' && 'active'" @click="reportTab='follow_email'">影响邮件</button>
-              <button type="button" class="tab-btn" :class="reportTab==='first_email' && 'active'" @click="reportTab='first_email'">首报邮件</button>
-              <button type="button" class="tab-btn" :class="reportTab==='first_sms' && 'active'" @click="reportTab='first_sms'">首报短信</button>
-            </div>
-            <div class="copy-area" x-text="result.reports ? result.reports[reportTab] : ''"></div>
+        <div class="card p-4">
+          <div class="flex items-center gap-3 mb-3 flex-wrap">
+            <div class="section-title">业务影响统计</div>
+            <span class="section-meta"
+                  x-show="result.broken_before_labels && result.broken_before_labels.length > 0"
+                  x-text="'同时中断：' + result.broken_before_labels.join('、')"></span>
+            <button type="button" class="btn-ghost ml-auto text-xs" @click="downloadDrillExcel()">
+              下载影响附件
+            </button>
           </div>
 
-          <!-- 业务影响统计 -->
-          <div class="card p-4">
-            <div class="section-title mb-3">
-              业务影响统计
-              <span class="ml-auto section-meta"
-                    x-show="result.broken_before_labels && result.broken_before_labels.length > 0"
-                    x-text="'同时中断：' + result.broken_before_labels.join('、')"></span>
+          <template x-if="result.ambiguous_qingdao_alerts && result.ambiguous_qingdao_alerts.length > 0">
+            <div class="warn-banner p-3 mb-4 text-xs">
+              <div class="font-semibold text-amber-strong mb-1"
+                   x-text="'请人工核实以下 ' + result.ambiguous_qingdao_alerts.length + ' 条电路是否双断（槽路表中青岛路由尚未区分 S1N / S2）：'"></div>
+              <template x-for="(al, idx) in result.ambiguous_qingdao_alerts" :key="'dal'+idx">
+                <div class="t-secondary mt-0.5">
+                  <span class="t-id" x-text="al.circuit_id"></span>
+                  <span class="ml-1.5" x-text="(al.customer || '') + ' ' + al.bandwidth"></span>
+                  <span class="t-dim ml-1.5" x-text="'（' + (al.routes || []).join(' / ') + '）'"></span>
+                </div>
+              </template>
             </div>
+          </template>
 
-            <template x-if="result.ambiguous_qingdao_alerts && result.ambiguous_qingdao_alerts.length > 0">
-              <div class="warn-banner p-3 mb-4 text-xs">
-                <div class="font-semibold text-amber-strong mb-1"
-                     x-text="'请人工核实以下 ' + result.ambiguous_qingdao_alerts.length + ' 条电路是否双断（青岛路由尚未区分 S1N / S2）：'"></div>
-                <template x-for="(al, idx) in result.ambiguous_qingdao_alerts" :key="'dal'+idx">
-                  <div class="t-secondary mt-0.5">
-                    <span class="t-id" x-text="al.circuit_id"></span>
-                    <span class="ml-1.5" x-text="(al.customer || '') + ' ' + al.bandwidth"></span>
-                    <span class="t-dim ml-1.5" x-text="'（' + (al.routes || []).join(' / ') + '）'"></span>
+          <div class="grid grid-cols-2 gap-3 mb-4">
+            <div class="surface-muted p-3 rounded-lg">
+              <div class="text-xs t-dim mb-1">IP带宽损失（中断）</div>
+              <div class="metric-num" x-text="formatGbps(result.summary.ip_loss_gbps)"></div>
+              <div class="text-xs t-faint mt-0.5" x-text="'上海落地 ' + formatGbps(result.summary.ip_loss_sh_gbps)"></div>
+            </div>
+            <div class="surface-muted p-3 rounded-lg">
+              <div class="text-xs t-dim mb-1">客户专线中断（无保护/双断）</div>
+              <div class="metric-num" x-text="result.summary.iepl_broken + ' 条'"></div>
+              <div class="text-xs t-faint mt-0.5" x-text="'上海落地 ' + result.summary.iepl_broken_sh + ' 条'"></div>
+            </div>
+          </div>
+
+          <div class="flex gap-1 tab-bar mb-3">
+            <button type="button" class="tab-btn text-xs" :class="circuitTab==='iepl' && 'active'" @click="circuitTab='iepl'">
+              客户专线 (<span x-text="result.iepl.length"></span>)
+            </button>
+            <button type="button" class="tab-btn text-xs" :class="circuitTab==='ip' && 'active'" @click="circuitTab='ip'">
+              IP电路 (<span x-text="result.ip.length"></span>)
+            </button>
+          </div>
+
+          <div x-show="currentCircuits().length === 0" class="text-center t-faint py-6 text-sm">暂无受影响电路</div>
+
+          <div class="overflow-x-auto" x-show="currentCircuits().length > 0">
+            <table class="data-table text-xs">
+              <thead>
+                <tr>
+                  <th class="text-left t-dim py-2 pr-2 font-medium">#</th>
+                  <th class="text-left t-dim py-2 pr-2 font-medium">影响类型</th>
+                  <th class="text-left t-dim py-2 pr-2 font-medium">客户名称</th>
+                  <th class="text-left t-dim py-2 pr-2 font-medium">国际电路名</th>
+                  <th class="text-left t-dim py-2 pr-2 font-medium">A端</th>
+                  <th class="text-left t-dim py-2 pr-2 font-medium">Z端</th>
+                  <th class="text-left t-dim py-2 pr-3 font-medium">带宽</th>
+                  <th class="text-left t-dim py-2 font-medium">路由</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="(c, i) in currentCircuits()" :key="c.circuit_id + '_' + i">
+                  <tr :class="c.is_broken ? 'impact-row-critical' : ''">
+                    <td class="py-2 pr-2 t-faint" x-text="i+1"></td>
+                    <td class="py-2 pr-2 whitespace-nowrap">
+                      <span class="badge" :class="impactBadgeClass(c.impact_status)" x-text="c.impact_status"></span>
+                      <span x-show="c.is_shanghai" class="badge badge-shanghai ml-1">沪</span>
+                      <span x-show="c.is_temp_rerouted" class="badge badge-temp ml-1">临时导通</span>
+                    </td>
+                    <td class="py-2 pr-2 font-medium" x-text="c.customer || '—'"></td>
+                    <td class="py-2 pr-2 t-id" x-text="c.circuit_id || '—'"></td>
+                    <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_a"></td>
+                    <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_b"></td>
+                    <td class="py-2 pr-3 font-semibold t-warn whitespace-nowrap" x-text="c.bandwidth"></td>
+                    <td class="py-2 t-dim" x-text="formatCircuitRoutes(c)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- 临时导通参考说明（与正式主页一致） -->
+          <template x-if="tempNoteCount() > 0">
+            <div class="collapse-card mt-4">
+              <button type="button" class="collapse-trigger" @click="showTempNotes = !showTempNotes">
+                <span class="badge badge-temp">临时导通参考</span>
+                <span x-text="'未计入上方通报统计的临时导通相关记录（共 ' + tempNoteCount() + ' 条）'"></span>
+                <span class="ml-auto t-dim text-xs" x-text="showTempNotes ? '收起 ▴' : '展开查看 ▾'"></span>
+              </button>
+              <div x-show="showTempNotes" class="px-3 pb-3 pt-1 text-xs border-t" style="border-color:var(--border-soft)">
+                <template x-if="result.temp_reroute_notes.diverted_away && result.temp_reroute_notes.diverted_away.length > 0">
+                  <div class="mt-2">
+                    <div class="font-semibold t-secondary mb-1.5"
+                         x-text="'1. 原经本海缆、此前已临时导通至其他路由（' + result.temp_reroute_notes.diverted_away.length + ' 条，本次未受影响）'"></div>
+                    <div class="overflow-x-auto">
+                      <table class="data-table text-xs">
+                        <thead>
+                          <tr>
+                            <th class="text-left t-dim py-1.5 pr-2 font-medium">国际电路名</th>
+                            <th class="text-left t-dim py-1.5 pr-2 font-medium">性质</th>
+                            <th class="text-left t-dim py-1.5 pr-2 font-medium">客户/用途</th>
+                            <th class="text-left t-dim py-1.5 pr-2 font-medium">带宽</th>
+                            <th class="text-left t-dim py-1.5 font-medium">路由变化</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <template x-for="(d, di) in result.temp_reroute_notes.diverted_away" :key="'dv'+di">
+                            <tr>
+                              <td class="py-1.5 pr-2 t-id" x-text="d.circuit_id || '—'"></td>
+                              <td class="py-1.5 pr-2 t-muted whitespace-nowrap" x-text="d.type"></td>
+                              <td class="py-1.5 pr-2 t-secondary" x-text="d.customer || '—'"></td>
+                              <td class="py-1.5 pr-2 font-medium t-warn whitespace-nowrap" x-text="d.bandwidth"></td>
+                              <td class="py-1.5 t-info"
+                                  x-text="(d.orig_routes || []).join(' / ') + ' → ' + (d.effective_routes || []).join(' / ')"></td>
+                            </tr>
+                          </template>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </template>
+                <template x-if="result.temp_reroute_notes.external_transits && result.temp_reroute_notes.external_transits.length > 0">
+                  <div class="mt-3">
+                    <div class="font-semibold t-secondary mb-1.5"
+                         x-text="'2. 外局/非金桥主表临时借道本海缆记录（' + result.temp_reroute_notes.external_transits.length + ' 条，仅提示未纳入通报）'"></div>
+                    <div class="overflow-x-auto">
+                      <table class="data-table text-xs">
+                        <thead>
+                          <tr>
+                            <th class="text-left t-dim py-1.5 pr-2 font-medium">电路/通道名称</th>
+                            <th class="text-left t-dim py-1.5 pr-2 font-medium">速率</th>
+                            <th class="text-left t-dim py-1.5 pr-2 font-medium">路由变化</th>
+                            <th class="text-left t-dim py-1.5 font-medium">备注</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <template x-for="(ex, ei) in result.temp_reroute_notes.external_transits" :key="'ex'+ei">
+                            <tr>
+                              <td class="py-1.5 pr-2 t-id" x-text="ex.circuit_name"></td>
+                              <td class="py-1.5 pr-2 font-medium t-warn whitespace-nowrap" x-text="ex.bandwidth || '—'"></td>
+                              <td class="py-1.5 pr-2 t-info"
+                                  x-text="(ex.orig_route || '未注明') + ' → ' + ex.new_route"></td>
+                              <td class="py-1.5 t-dim" x-text="ex.note || '—'"></td>
+                            </tr>
+                          </template>
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </template>
               </div>
-            </template>
-
-            <div class="grid grid-cols-2 gap-3 mb-4">
-              <div class="surface-muted p-3 rounded-lg">
-                <div class="text-xs t-dim mb-1">IP带宽损失（中断）</div>
-                <div class="metric-num" x-text="formatGbps(result.summary.ip_loss_gbps)"></div>
-                <div class="text-xs t-faint mt-0.5" x-text="'上海落地 ' + formatGbps(result.summary.ip_loss_sh_gbps)"></div>
-              </div>
-              <div class="surface-muted p-3 rounded-lg">
-                <div class="text-xs t-dim mb-1">客户专线中断（无保护/双断）</div>
-                <div class="metric-num" x-text="result.summary.iepl_broken + ' 条'"></div>
-                <div class="text-xs t-faint mt-0.5" x-text="'上海落地 ' + result.summary.iepl_broken_sh + ' 条（Outbound ' + result.summary.iepl_broken_sh_outbound + ' 条）'"></div>
-              </div>
             </div>
-
-            <div class="flex gap-1 tab-bar mb-3">
-              <button type="button" class="tab-btn text-xs" :class="circuitTab==='iepl' && 'active'" @click="circuitTab='iepl'">
-                客户专线 (<span x-text="result.iepl.length"></span>)
-              </button>
-              <button type="button" class="tab-btn text-xs" :class="circuitTab==='ip' && 'active'" @click="circuitTab='ip'">
-                IP电路 (<span x-text="result.ip.length"></span>)
-              </button>
-            </div>
-
-            <div x-show="currentCircuits().length === 0" class="text-center t-faint py-6 text-sm">暂无受影响电路</div>
-
-            <div class="overflow-x-auto" x-show="currentCircuits().length > 0">
-              <table class="data-table text-xs">
-                <thead>
-                  <tr>
-                    <th class="text-left t-dim py-2 pr-2 font-medium">#</th>
-                    <th class="text-left t-dim py-2 pr-2 font-medium">影响类型</th>
-                    <th class="text-left t-dim py-2 pr-2 font-medium">客户名称</th>
-                    <th class="text-left t-dim py-2 pr-2 font-medium">国际电路名</th>
-                    <th class="text-left t-dim py-2 pr-2 font-medium">A端</th>
-                    <th class="text-left t-dim py-2 pr-2 font-medium">Z端</th>
-                    <th class="text-left t-dim py-2 pr-3 font-medium">带宽</th>
-                    <th class="text-left t-dim py-2 font-medium">路由</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <template x-for="(c, i) in currentCircuits()" :key="c.circuit_id + '_' + i">
-                    <tr :class="c.is_broken ? 'impact-row-critical' : ''">
-                      <td class="py-2 pr-2 t-faint" x-text="i+1"></td>
-                      <td class="py-2 pr-2 whitespace-nowrap">
-                        <span class="badge" :class="impactBadgeClass(c.impact_status)" x-text="c.impact_status"></span>
-                        <span x-show="c.is_shanghai" class="badge badge-shanghai ml-1">沪</span>
-                        <span x-show="c.is_temp_rerouted" class="badge badge-temp ml-1">临时导通</span>
-                      </td>
-                      <td class="py-2 pr-2 font-medium" x-text="c.customer || '—'"></td>
-                      <td class="py-2 pr-2 t-id" x-text="c.circuit_id || '—'"></td>
-                      <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_a"></td>
-                      <td class="py-2 pr-2 t-muted whitespace-nowrap" x-text="c.site_b"></td>
-                      <td class="py-2 pr-3 font-semibold t-warn whitespace-nowrap" x-text="c.bandwidth"></td>
-                      <td class="py-2 t-dim" x-text="formatCircuitRoutes(c)"></td>
-                    </tr>
-                  </template>
-                </tbody>
-              </table>
-            </div>
-          </div>
+          </template>
         </div>
       </template>
     </div>
@@ -373,7 +633,14 @@ function drillApp() {
     priorBrokenIds: [],
     loading: false,
     result: null,
-    reportTab: 'follow_wechat',
+    workflowState: null,
+    selectedStage: 'first_report',
+    expandedTasks: [],
+    stageForm: {},
+    workflowSaving: false,
+    workflowSaved: false,
+    copied: false,
+    showTempNotes: false,
     circuitTab: 'iepl',
 
     async init() {
@@ -402,6 +669,8 @@ function drillApp() {
       }
       this.loading = true;
       try {
+        // 重新开始一次演练时重置沙箱内的流程进度
+        this.workflowState = null;
         const res = await fetch('/api/drill/analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -415,20 +684,191 @@ function drillApp() {
         const data = await res.json();
         if (!res.ok || data.error) { alert(data.error || '试算失败'); return; }
         this.result = data;
+        this.workflowState = data.workflow_state || null;
+        this.showTempNotes = false;
+        this.selectedStage = 'first_report';
+        this.syncWorkflowSelection();
       } finally {
         this.loading = false;
       }
     },
 
+    // ── 五阶段演练流程（与正式页完全一致，仅保存在当前页面内存） ──────
+    applicableWorkflowStages() {
+      if (!this.result || !this.result.workflow) return [];
+      return this.result.workflow.stages.filter(stage => stage.applicable);
+    },
+
+    currentWorkflowStage() {
+      return this.applicableWorkflowStages().find(stage => stage.id === this.selectedStage)
+        || this.applicableWorkflowStages()[0] || null;
+    },
+
+    syncWorkflowSelection() {
+      const stages = this.applicableWorkflowStages();
+      if (!stages.length) return;
+      if (!stages.some(stage => stage.id === this.selectedStage)) {
+        this.selectedStage = stages[0].id;
+      }
+      this.loadStageForm();
+      const stage = this.currentWorkflowStage();
+      const validTaskIds = stage
+        ? stage.tasks.filter(task => this.taskHasReport(task)).map(task => task.id)
+        : [];
+      this.expandedTasks = this.expandedTasks.filter(taskId => validTaskIds.includes(taskId));
+    },
+
+    selectWorkflowStage(stageId) {
+      this.selectedStage = stageId;
+      this.workflowSaved = false;
+      this.copied = false;
+      this.loadStageForm();
+      this.expandedTasks = [];
+    },
+
+    loadStageForm() {
+      const stage = this.currentWorkflowStage();
+      this.stageForm = stage ? { ...stage.fields } : {};
+    },
+
+    stageHasUnsavedChanges() {
+      const stage = this.currentWorkflowStage();
+      if (!stage) return false;
+      return JSON.stringify(this.stageForm || {}) !== JSON.stringify(stage.fields || {});
+    },
+
+    workflowStatusLabel(status) {
+      return {
+        not_started: '未开始', waiting: '等待信息', in_progress: '进行中',
+        completed: '已完成', not_applicable: '不适用',
+      }[status] || status;
+    },
+
+    workflowStageClass(stage) {
+      return {
+        'is-active': this.selectedStage === stage.id,
+        'is-completed': stage.status === 'completed',
+        'is-progress': stage.status === 'in_progress',
+        'is-waiting': stage.status === 'waiting' || stage.status === 'not_started',
+      };
+    },
+
+    workflowStageHint(stage) {
+      if (stage.status === 'completed') return '本阶段所有传报渠道均已确认完成';
+      if (!stage.previous_complete) return '请先完成前一个传报阶段';
+      if (!stage.ready) return '请先填写本阶段所需信息并保存';
+      return '文案已生成，点击渠道展开文案或下载附件';
+    },
+
+    async saveStageFields() {
+      if (!this.result || !this.result.target_cable_id) return;
+      this.workflowSaving = true;
+      this.workflowSaved = false;
+      try {
+        const res = await fetch('/api/drill/workflow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'save_fields',
+            mode: this.mode,
+            target_cable_id: this.result.target_cable_id,
+            fault_time: this.result.fault_time,
+            prior_broken_ids: this.result.broken_before,
+            workflow_state: this.workflowState,
+            stage_id: this.selectedStage,
+            fields: this.stageForm,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || '保存失败');
+        this.result = data;
+        this.workflowState = data.workflow_state || null;
+        this.syncWorkflowSelection();
+        this.workflowSaved = true;
+        setTimeout(() => this.workflowSaved = false, 2500);
+      } catch (err) {
+        alert(err.message || err);
+      } finally {
+        this.workflowSaving = false;
+      }
+    },
+
+    async toggleWorkflowTask(task) {
+      if (!this.result || !this.result.target_cable_id) return;
+      this.workflowSaving = true;
+      try {
+        const res = await fetch('/api/drill/workflow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'toggle_task',
+            mode: this.mode,
+            target_cable_id: this.result.target_cable_id,
+            fault_time: this.result.fault_time,
+            prior_broken_ids: this.result.broken_before,
+            workflow_state: this.workflowState,
+            stage_id: this.selectedStage,
+            channel_id: task.id,
+            completed: !task.completed,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || '状态更新失败');
+        this.result = data;
+        this.workflowState = data.workflow_state || null;
+        this.syncWorkflowSelection();
+      } catch (err) {
+        alert(err.message || err);
+      } finally {
+        this.workflowSaving = false;
+      }
+    },
+
+    reportTextForTask(taskId) {
+      if (!this.result || !this.result.reports || !this.result.reports.stages) return '';
+      const reports = this.result.reports.stages[this.selectedStage] || {};
+      return reports[taskId] || '';
+    },
+
+    taskHasReport(task) {
+      return Boolean(task && this.reportTextForTask(task.id));
+    },
+
+    toggleTaskContent(task) {
+      if (!this.taskHasReport(task)) return;
+      this.copied = false;
+      if (this.expandedTasks.includes(task.id)) {
+        this.expandedTasks = this.expandedTasks.filter(taskId => taskId !== task.id);
+      } else {
+        this.expandedTasks = [...this.expandedTasks, task.id];
+      }
+    },
+
+    async copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        this.copied = true;
+        setTimeout(() => this.copied = false, 2000);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); document.body.removeChild(ta);
+        this.copied = true;
+        setTimeout(() => this.copied = false, 2000);
+      }
+    },
+
     async downloadDrillExcel() {
+      if (!this.result) return;
       const res = await fetch('/api/drill/download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mode: this.mode,
-          target_cable_id: this.mode === 'differential' ? this.targetCableId : (this.priorBrokenIds[0] || ''),
-          fault_time: this.faultTime,
-          prior_broken_ids: this.priorBrokenIds,
+          mode: this.result.mode,
+          target_cable_id: this.result.mode === 'differential' ? this.result.target_cable_id : (this.priorBrokenIds[0] || ''),
+          fault_time: this.result.fault_time,
+          prior_broken_ids: this.result.broken_before,
         }),
       });
       if (!res.ok) {
@@ -436,9 +876,40 @@ function drillApp() {
         alert(err.error || '下载失败');
         return;
       }
+      this._triggerBlobDownload(res, '模拟演练影响统计表.xlsx');
+    },
+
+    async downloadSupervisorExcel(stageId) {
+      if (!this.result || !this.result.target_cable_id) return;
+      const stage = this.currentWorkflowStage();
+      if (!stage || !stage.ready || this.stageHasUnsavedChanges()) {
+        alert('请先填写并保存本阶段信息，再下载专业主管文件。');
+        return;
+      }
+      const res = await fetch('/api/drill/supervisor-download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: this.result.mode,
+          target_cable_id: this.result.target_cable_id,
+          fault_time: this.result.fault_time,
+          prior_broken_ids: this.result.broken_before,
+          stage_id: stageId,
+          workflow_state: this.workflowState,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || '下载失败');
+        return;
+      }
+      this._triggerBlobDownload(res, '模拟演练专业主管传报文件.xlsx');
+    },
+
+    async _triggerBlobDownload(res, fallbackName) {
       const disposition = res.headers.get('Content-Disposition') || '';
       const m = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-      const filename = m ? decodeURIComponent(m[1]) : '模拟演练统计表.xlsx';
+      const filename = m ? decodeURIComponent(m[1]) : fallbackName;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -455,6 +926,13 @@ function drillApp() {
       return this.circuitTab === 'iepl' ? this.result.iepl : this.result.ip;
     },
 
+    tempNoteCount() {
+      if (!this.result || !this.result.temp_reroute_notes) return 0;
+      const notes = this.result.temp_reroute_notes;
+      return (notes.diverted_away ? notes.diverted_away.length : 0)
+        + (notes.external_transits ? notes.external_transits.length : 0);
+    },
+
     formatCircuitRoutes(c) {
       return [
         c.route1_display || c.route1,
@@ -462,6 +940,11 @@ function drillApp() {
         c.route3_display || c.route3,
         c.route4_display || c.route4,
       ].filter(x => x && String(x).trim() !== '').join(' / ') || '—';
+    },
+
+    formatDateTime(t) {
+      if (!t) return '';
+      return String(t).replace('T', ' ');
     },
 
     formatGbps(v) {

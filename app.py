@@ -1405,6 +1405,86 @@ def api_drill_catalog():
     })
 
 
+def _build_drill_workflow_bundle(
+    target_cable_id: str,
+    fault_time: str,
+    summary: dict,
+    circuits: list[dict],
+    raw_workflow: dict | None = None,
+) -> tuple[dict | None, dict | None, dict | None, dict | None]:
+    """构建无状态演练用的完整五阶段流程视图、全部阶段文案与海缆静态信息。"""
+    if target_cable_id not in CABLE_BY_ID:
+        return None, None, None, None
+
+    virtual_event = ensure_event_workflow({
+        "id": "drill-session",
+        "cable_id": target_cable_id,
+        "fault_time": fault_time,
+        "workflow": deepcopy(raw_workflow) if isinstance(raw_workflow, dict) else {},
+    })
+    broken_customer = [
+        c for c in circuits if c["type"] == "IEPL" and c["is_broken"]
+    ]
+    raw_reports = build_reports(
+        target_cable_id, fault_time, summary, broken_customer, virtual_event
+    )
+    watermark = "【模拟演练试算 · 严禁对外发送】\n"
+    watermarked_stages = {
+        st_id: {ch_id: watermark + txt for ch_id, txt in ch_map.items()}
+        for st_id, ch_map in raw_reports["stages"].items()
+    }
+    reports = {
+        "stages": watermarked_stages,
+        "first_email": watermark + raw_reports["first_email"],
+        "first_sms": watermark + raw_reports["first_sms"],
+        "follow_email": watermark + raw_reports["follow_email"],
+        "follow_wechat": watermark + raw_reports["follow_wechat"],
+    }
+    cable_cfg = CABLE_BY_ID[target_cable_id]
+    wf_view = workflow_view(virtual_event, cable_cfg)
+    cable_meta = {
+        key: cable_cfg[key]
+        for key in (
+            "id", "cable", "segment", "landing", "route_desc", "direction",
+            "noc", "workflow_type", "responsible",
+        )
+    }
+    return reports, wf_view, virtual_event["workflow"], cable_meta
+
+
+def _format_drill_response(
+    calc: dict,
+    target_cable_id: str,
+    raw_workflow: dict | None = None,
+) -> Response:
+    reports, wf_view, wf_state, cable_meta = _build_drill_workflow_bundle(
+        target_cable_id, calc["fault_time"], calc["summary"], calc["circuits"], raw_workflow
+    )
+    return jsonify({
+        "is_drill": True,
+        "mode": calc["mode"],
+        "target_cable_id": target_cable_id,
+        "target_cable_label": get_cable_short_name(target_cable_id) if target_cable_id else "多海缆组合试算",
+        "fault_time": calc["fault_time"],
+        "broken_before": calc["broken_before"],
+        "broken_before_labels": [get_cable_short_name(x) for x in calc["broken_before"]],
+        "broken_ids": calc["broken_ids"],
+        "broken_labels": [get_cable_short_name(x) for x in calc["broken_ids"]],
+        "summary": calc["summary"],
+        "reports": reports,
+        "workflow": wf_view,
+        "workflow_state": wf_state,
+        "cable": cable_meta,
+        "iepl": [c for c in calc["circuits"] if c["type"] == "IEPL"],
+        "ip": [c for c in calc["circuits"] if c["type"] == "IP"],
+        "ambiguous_qingdao_alerts": calc["ambiguous_qingdao_alerts"],
+        "temp_date_review_notes": calc["temp_date_review_notes"],
+        "temp_skipped_post_fault": calc["temp_skipped_post_fault"],
+        "temp_reroute_notes": calc["temp_reroute_notes"],
+        "datasource": data_source.get_source_fingerprint(),
+    })
+
+
 @app.route("/api/drill/analyze", methods=["POST"])
 def api_drill_analyze():
     """无状态模拟演练试算接口（完全不写入正式故障记录）。"""
@@ -1413,6 +1493,7 @@ def api_drill_analyze():
     fault_time = str(data.get("fault_time", "")).strip() or datetime.now().strftime("%Y-%m-%dT%H:%M")
     prior_broken_ids = data.get("prior_broken_ids") or []
     mode = str(data.get("mode", "differential")).strip()
+    raw_workflow = data.get("workflow_state")
 
     if mode == "differential":
         if not target_cable_id or target_cable_id not in CABLE_BY_ID:
@@ -1426,43 +1507,94 @@ def api_drill_analyze():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
-    reports = None
-    if target_cable_id in CABLE_BY_ID:
-        broken_customer = [
-            c for c in calc["circuits"] if c["type"] == "IEPL" and c["is_broken"]
-        ]
-        raw_reports = build_reports(
-            target_cable_id, calc["fault_time"], calc["summary"], broken_customer
-        )
-        # 在演练文案顶部统一加上防外发水印
-        watermark = "【模拟演练试算 · 严禁对外发送】\n"
-        reports = {
-            "first_email": watermark + raw_reports["first_email"],
-            "first_sms": watermark + raw_reports["first_sms"],
-            "follow_email": watermark + raw_reports["follow_email"],
-            "follow_wechat": watermark + raw_reports["follow_wechat"],
-        }
+    return _format_drill_response(calc, target_cable_id, raw_workflow=raw_workflow)
 
-    return jsonify({
-        "is_drill": True,
-        "mode": calc["mode"],
-        "target_cable_id": target_cable_id,
-        "target_cable_label": get_cable_short_name(target_cable_id) if target_cable_id else "多海缆组合试算",
-        "fault_time": calc["fault_time"],
-        "broken_before": calc["broken_before"],
-        "broken_before_labels": [get_cable_short_name(x) for x in calc["broken_before"]],
-        "broken_ids": calc["broken_ids"],
-        "broken_labels": [get_cable_short_name(x) for x in calc["broken_ids"]],
-        "summary": calc["summary"],
-        "reports": reports,
-        "iepl": [c for c in calc["circuits"] if c["type"] == "IEPL"],
-        "ip": [c for c in calc["circuits"] if c["type"] == "IP"],
-        "ambiguous_qingdao_alerts": calc["ambiguous_qingdao_alerts"],
-        "temp_date_review_notes": calc["temp_date_review_notes"],
-        "temp_skipped_post_fault": calc["temp_skipped_post_fault"],
-        "temp_reroute_notes": calc["temp_reroute_notes"],
-        "datasource": data_source.get_source_fingerprint(),
+
+@app.route("/api/drill/workflow", methods=["POST"])
+def api_drill_workflow():
+    """无状态演练五阶段变量保存与渠道勾选接口（仅在内存中校验并更新文案，绝不写入 fault_state.json）。"""
+    data = request.get_json(silent=True) or {}
+    target_cable_id = str(data.get("target_cable_id", "")).strip()
+    fault_time = str(data.get("fault_time", "")).strip() or datetime.now().strftime("%Y-%m-%dT%H:%M")
+    prior_broken_ids = data.get("prior_broken_ids") or []
+    mode = str(data.get("mode", "differential")).strip()
+    action = str(data.get("action", "")).strip()
+    stage_id = str(data.get("stage_id", "")).strip()
+    raw_workflow = data.get("workflow_state")
+
+    if not target_cable_id or target_cable_id not in CABLE_BY_ID:
+        return jsonify({"error": "演练流程仅适用于单条上海海缆故障模式"}), 400
+
+    virtual_event = ensure_event_workflow({
+        "id": "drill-session",
+        "cable_id": target_cable_id,
+        "fault_time": fault_time,
+        "workflow": deepcopy(raw_workflow) if isinstance(raw_workflow, dict) else {},
     })
+    cable_cfg = CABLE_BY_ID[target_cable_id]
+
+    try:
+        if action == "save_fields":
+            update_stage_fields(virtual_event, stage_id, data.get("fields") or {})
+        elif action == "toggle_task":
+            set_task_completed(
+                virtual_event,
+                cable_cfg,
+                stage_id,
+                str(data.get("channel_id", "")).strip(),
+                bool(data.get("completed", False)),
+            )
+        else:
+            return jsonify({"error": "无效的演练流程动作"}), 400
+        calc = _run_drill_calculation(target_cable_id, fault_time, prior_broken_ids, mode=mode)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    return _format_drill_response(calc, target_cable_id, raw_workflow=virtual_event["workflow"])
+
+
+@app.route("/api/drill/supervisor-download", methods=["POST"])
+def api_drill_supervisor_download():
+    """无状态下载崇明出口演练用的专业主管传报文件（绝不写入 fault_state.json）。"""
+    data = request.get_json(silent=True) or {}
+    target_cable_id = str(data.get("target_cable_id", "")).strip()
+    fault_time = str(data.get("fault_time", "")).strip() or datetime.now().strftime("%Y-%m-%dT%H:%M")
+    prior_broken_ids = data.get("prior_broken_ids") or []
+    mode = str(data.get("mode", "differential")).strip()
+    stage_id = str(data.get("stage_id", "first_report")).strip()
+    raw_workflow = data.get("workflow_state")
+
+    cable = CABLE_BY_ID.get(target_cable_id)
+    if not cable or cable.get("landing") != "崇明":
+        return jsonify({"error": "专业主管文件仅适用于崇明出口海缆"}), 400
+    if stage_id not in {
+        "first_report", "breakpoint_report", "repair_plan_report", "final_report"
+    }:
+        return jsonify({"error": "无效的专业主管文件阶段"}), 400
+
+    virtual_event = ensure_event_workflow({
+        "id": "drill-session",
+        "cable_id": target_cable_id,
+        "fault_time": fault_time,
+        "workflow": deepcopy(raw_workflow) if isinstance(raw_workflow, dict) else {},
+    })
+    if not stage_ready(virtual_event, stage_id):
+        return jsonify({"error": "请先填写并保存本阶段信息，再下载专业主管文件"}), 400
+
+    try:
+        calc = _run_drill_calculation(target_cable_id, fault_time, prior_broken_ids, mode=mode)
+        excel_bytes = build_supervisor_excel(virtual_event, calc["summary"], stage_id)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    filename = f"【模拟演练-严禁外发】{cable['cable']}海缆{cable['segment']}段故障专业主管传报文件.xlsx"
+    return Response(
+        excel_bytes,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{_url_encode(filename)}"
+        },
+    )
 
 
 @app.route("/api/drill/download", methods=["POST"])
